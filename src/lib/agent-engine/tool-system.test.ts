@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AgentToolSystemError } from "./tool-errors";
 import { AgentToolExecutor } from "./tool-executor";
 import { AgentToolPermissionManager } from "./permission-manager";
@@ -16,6 +16,9 @@ function createHarness(
     status?: AgentTaskStatus;
     maxConcurrentExecutions?: number;
     policy?: AgentToolPermissionPolicy;
+    now?: () => number;
+    authorizationTtlMs?: number;
+    maxOutstandingGrants?: number;
   } = {},
 ) {
   const registry = new AgentToolRegistry();
@@ -30,7 +33,10 @@ function createHarness(
     },
   };
   const taskStates = {
-    getTaskStatus: (taskId: string) => statuses.get(taskId),
+    getTaskStatus: async (taskId: string) => {
+      await taskStatusBarrier?.();
+      return statuses.get(taskId);
+    },
     resolveApproval: (taskId: string, approved: boolean) => {
       const current = statuses.get(taskId);
       if (!current || !["ready", "executing", "awaiting_approval"].includes(current)) return false;
@@ -38,11 +44,15 @@ function createHarness(
       return true;
     },
   };
+  let taskStatusBarrier: (() => Promise<void>) | undefined;
   const permissions = new AgentToolPermissionManager({
     registry,
     policy: policy as AgentToolPermissionPolicy,
     taskStates,
     createId: () => `capability-${++id}`,
+    now: options.now,
+    authorizationTtlMs: options.authorizationTtlMs,
+    maxOutstandingGrants: options.maxOutstandingGrants,
   });
   const router = new AgentToolRouter(permissions);
   const executor = new AgentToolExecutor({
@@ -60,7 +70,34 @@ function createHarness(
     signal,
     metadata: {},
   });
-  return { registry, statuses, taskStates, permissions, router, executor, context };
+  return {
+    registry,
+    statuses,
+    taskStates,
+    permissions,
+    router,
+    executor,
+    context,
+    setTaskStatusBarrier: (barrier?: () => Promise<void>) => {
+      taskStatusBarrier = barrier;
+    },
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
+async function waitFor(predicate: () => boolean): Promise<void> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (predicate()) return;
+    await Promise.resolve();
+  }
+  throw new Error("Expected asynchronous operation did not settle.");
 }
 
 describe("Agent Tool System", () => {
@@ -271,11 +308,172 @@ describe("Agent Tool System", () => {
     expect(bypass.error?.code).toBe("PERMISSION_DENIED");
   });
 
+  it("allows only one concurrent consumption of an authorization grant", async () => {
+    const harness = createHarness();
+    const input = { operation: "add", left: 2, right: 3 };
+    const route = await harness.router.route(
+      { toolId: "mock.arithmetic", input },
+      harness.context(),
+    );
+    if (route.status !== "routed") throw new Error("Expected route.");
+
+    const results = await Promise.all([
+      harness.permissions.consumeAuthorization(
+        route.authorizationId,
+        route.taskId,
+        route.toolId,
+        route.toolVersion,
+        input,
+      ),
+      harness.permissions.consumeAuthorization(
+        route.authorizationId,
+        route.taskId,
+        route.toolId,
+        route.toolVersion,
+        input,
+      ),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+  });
+
+  it("rejects a grant cancelled while consumption checks task state", async () => {
+    const harness = createHarness();
+    const controller = new AbortController();
+    const input = { operation: "add", left: 2, right: 3 };
+    const route = await harness.router.route(
+      { toolId: "mock.arithmetic", input },
+      harness.context("task-1", controller.signal),
+    );
+    if (route.status !== "routed") throw new Error("Expected route.");
+
+    const enteredTaskStateCheck = deferred<void>();
+    const releaseTaskStateCheck = deferred<void>();
+    harness.setTaskStatusBarrier(async () => {
+      enteredTaskStateCheck.resolve();
+      await releaseTaskStateCheck.promise;
+    });
+    const consuming = harness.permissions.consumeAuthorization(
+      route.authorizationId,
+      route.taskId,
+      route.toolId,
+      route.toolVersion,
+      input,
+    );
+    await enteredTaskStateCheck.promise;
+    controller.abort();
+    harness.permissions.invalidateTask(route.taskId);
+    releaseTaskStateCheck.resolve();
+    expect(await consuming).toBe(false);
+    expect(
+      await harness.permissions.consumeAuthorization(
+        route.authorizationId,
+        route.taskId,
+        route.toolId,
+        route.toolVersion,
+        input,
+      ),
+    ).toBe(false);
+  });
+
+  it("counts grants being consumed against the bounded grant capacity", async () => {
+    const harness = createHarness({ maxOutstandingGrants: 1 });
+    const input = { operation: "add", left: 2, right: 3 };
+    const route = await harness.router.route(
+      { toolId: "mock.arithmetic", input },
+      harness.context(),
+    );
+    if (route.status !== "routed") throw new Error("Expected route.");
+
+    const enteredTaskStateCheck = deferred<void>();
+    const releaseTaskStateCheck = deferred<void>();
+    harness.setTaskStatusBarrier(async () => {
+      enteredTaskStateCheck.resolve();
+      await releaseTaskStateCheck.promise;
+    });
+    const consuming = harness.permissions.consumeAuthorization(
+      route.authorizationId,
+      route.taskId,
+      route.toolId,
+      route.toolVersion,
+      input,
+    );
+    await enteredTaskStateCheck.promise;
+    harness.setTaskStatusBarrier();
+    const rejected = await harness.router.route(
+      { toolId: "mock.arithmetic", input: { operation: "add", left: 4, right: 5 } },
+      harness.context(),
+    );
+    expect(rejected.status).toBe("denied");
+    releaseTaskStateCheck.resolve();
+    expect(await consuming).toBe(true);
+  });
+
+  it("rejects a grant that expires while consumption checks task state", async () => {
+    let now = 100;
+    const harness = createHarness({
+      now: () => now,
+      authorizationTtlMs: 10,
+    });
+    const input = { operation: "add", left: 2, right: 3 };
+    const route = await harness.router.route(
+      { toolId: "mock.arithmetic", input },
+      harness.context(),
+    );
+    if (route.status !== "routed") throw new Error("Expected route.");
+
+    const enteredTaskStateCheck = deferred<void>();
+    const releaseTaskStateCheck = deferred<void>();
+    harness.setTaskStatusBarrier(async () => {
+      enteredTaskStateCheck.resolve();
+      await releaseTaskStateCheck.promise;
+    });
+    const consuming = harness.permissions.consumeAuthorization(
+      route.authorizationId,
+      route.taskId,
+      route.toolId,
+      route.toolVersion,
+      input,
+    );
+    await enteredTaskStateCheck.promise;
+    now = 110;
+    releaseTaskStateCheck.resolve();
+    expect(await consuming).toBe(false);
+  });
+
+  it("does not execute with an expired authorization grant", async () => {
+    let now = 100;
+    let calls = 0;
+    const tool = {
+      ...createMockAgentTools()[0],
+      async execute() {
+        calls += 1;
+        return { value: 5 };
+      },
+    };
+    const harness = createHarness({
+      tools: [tool],
+      now: () => now,
+      authorizationTtlMs: 10,
+    });
+    const route = await harness.router.route(
+      { toolId: tool.id, input: { operation: "add", left: 2, right: 3 } },
+      harness.context(),
+    );
+    if (route.status !== "routed") throw new Error("Expected route.");
+    now = 110;
+
+    const result = await harness.executor.execute(route, harness.context());
+    expect(result.status).toBe("denied");
+    expect(result.error?.code).toBe("PERMISSION_DENIED");
+    expect(calls).toBe(0);
+  });
+
   it("prevents duplicate task/tool/input execution", async () => {
     const harness = createHarness();
     const request = {
       toolId: "mock.arithmetic",
       input: { operation: "multiply", left: 3, right: 7 },
+      stepId: "same-step",
     };
     const firstRoute = await harness.router.route(request, harness.context());
     if (firstRoute.status !== "routed") throw new Error("Expected route.");
@@ -289,30 +487,297 @@ describe("Agent Tool System", () => {
     expect(duplicate.error?.code).toBe("DUPLICATE_EXECUTION");
   });
 
-  it("times out a tool and returns only a safe error message", async () => {
-    const delayed = { ...createMockAgentTools()[2], timeoutMs: 5 };
-    const harness = createHarness({ tools: [delayed] });
-    const request = { toolId: delayed.id, input: { delayMs: 100, response: "late" } };
-    const route = await harness.router.route(request, harness.context());
+  it("prevents simultaneous duplicate execution requests", async () => {
+    const started = deferred<void>();
+    const release = deferred<{ value: number }>();
+    let calls = 0;
+    const tool = {
+      ...createMockAgentTools()[0],
+      async execute() {
+        calls += 1;
+        started.resolve();
+        return release.promise;
+      },
+    };
+    const harness = createHarness({ tools: [tool] });
+    const request = {
+      toolId: tool.id,
+      input: { operation: "multiply", left: 3, right: 7 },
+      stepId: "same-step",
+    };
+    const firstRoute = await harness.router.route(request, harness.context());
+    const secondRoute = await harness.router.route(request, harness.context());
+    if (firstRoute.status !== "routed" || secondRoute.status !== "routed")
+      throw new Error("Expected both routes.");
+
+    const firstExecution = harness.executor.execute(firstRoute, harness.context());
+    await started.promise;
+    const duplicate = await harness.executor.execute(secondRoute, harness.context());
+    expect(duplicate.status).toBe("denied");
+    expect(duplicate.error?.code).toBe("DUPLICATE_EXECUTION");
+    expect(calls).toBe(1);
+    release.resolve({ value: 21 });
+    expect((await firstExecution).status).toBe("completed");
+  });
+
+  it("allows identical inputs for distinct planned steps", async () => {
+    let calls = 0;
+    const tool = {
+      ...createMockAgentTools()[0],
+      async execute() {
+        calls += 1;
+        return { value: 21 };
+      },
+    };
+    const harness = createHarness({ tools: [tool] });
+    const input = { operation: "multiply", left: 3, right: 7 };
+    const firstRoute = await harness.router.route(
+      { toolId: tool.id, input, stepId: "step-a" },
+      harness.context(),
+    );
+    const secondRoute = await harness.router.route(
+      { toolId: tool.id, input, stepId: "step-b" },
+      harness.context(),
+    );
+    if (firstRoute.status !== "routed" || secondRoute.status !== "routed") {
+      throw new Error("Expected both step routes.");
+    }
+
+    const [first, second] = await Promise.all([
+      harness.executor.execute(firstRoute, harness.context()),
+      harness.executor.execute(secondRoute, harness.context()),
+    ]);
+
+    expect(first.status).toBe("completed");
+    expect(second.status).toBe("completed");
+    expect(calls).toBe(2);
+  });
+
+  it("does not forget a task while execution is validating authorization", async () => {
+    const harness = createHarness();
+    const route = await harness.router.route(
+      { toolId: "mock.arithmetic", input: { operation: "add", left: 1, right: 2 } },
+      harness.context(),
+    );
     if (route.status !== "routed") throw new Error("Expected route.");
-    const result = await harness.executor.execute(route, harness.context());
-    expect(result.status).toBe("timed_out");
-    expect(result.error).toEqual({
-      code: "TOOL_TIMEOUT",
-      message: "The tool exceeded its execution time limit.",
+
+    const enteredTaskStateCheck = deferred<void>();
+    const releaseTaskStateCheck = deferred<void>();
+    let blocked = false;
+    harness.setTaskStatusBarrier(async () => {
+      if (blocked) return;
+      blocked = true;
+      enteredTaskStateCheck.resolve();
+      await releaseTaskStateCheck.promise;
     });
+    const execution = harness.executor.execute(route, harness.context());
+    await enteredTaskStateCheck.promise;
+    expect(harness.executor.forgetTask(route.taskId)).toBe(false);
+    releaseTaskStateCheck.resolve();
+    expect((await execution).status).toBe("completed");
+  });
+
+  it("allows distinct valid requests to execute concurrently", async () => {
+    const bothStarted = deferred<void>();
+    const release = deferred<void>();
+    let calls = 0;
+    const arithmetic = createMockAgentTools()[0];
+    const tool = {
+      ...arithmetic,
+      async execute(input: AgentJsonObject, context: Parameters<typeof arithmetic.execute>[1]) {
+        calls += 1;
+        if (calls === 2) bothStarted.resolve();
+        await release.promise;
+        return arithmetic.execute(input, context);
+      },
+    };
+    const harness = createHarness({ tools: [tool], maxConcurrentExecutions: 2 });
+    const firstRoute = await harness.router.route(
+      { toolId: tool.id, input: { operation: "add", left: 1, right: 2 } },
+      harness.context(),
+    );
+    const secondRoute = await harness.router.route(
+      { toolId: tool.id, input: { operation: "add", left: 4, right: 5 } },
+      harness.context(),
+    );
+    if (firstRoute.status !== "routed" || secondRoute.status !== "routed")
+      throw new Error("Expected both routes.");
+
+    const firstExecution = harness.executor.execute(firstRoute, harness.context());
+    const secondExecution = harness.executor.execute(secondRoute, harness.context());
+    await bothStarted.promise;
+    expect(calls).toBe(2);
+    release.resolve();
+    const results = await Promise.all([firstExecution, secondExecution]);
+    expect(results.map((result) => result.status)).toEqual(["completed", "completed"]);
+    expect(results.map((result) => result.result)).toEqual([{ value: 3 }, { value: 9 }]);
+  });
+
+  it("times out a tool and returns only a safe error message", async () => {
+    vi.useFakeTimers();
+    try {
+      const started = deferred<void>();
+      const base = createMockAgentTools()[2];
+      const delayed = {
+        ...base,
+        timeoutMs: 5,
+        async execute(input: AgentJsonObject, context: Parameters<typeof base.execute>[1]) {
+          started.resolve();
+          return base.execute(input, context);
+        },
+      };
+      const harness = createHarness({ tools: [delayed] });
+      const request = { toolId: delayed.id, input: { delayMs: 100, response: "late" } };
+      const route = await harness.router.route(request, harness.context());
+      if (route.status !== "routed") throw new Error("Expected route.");
+      const running = harness.executor.execute(route, harness.context());
+      await started.promise;
+      await vi.advanceTimersByTimeAsync(delayed.timeoutMs);
+      const result = await running;
+      expect(result.status).toBe("timed_out");
+      expect(result.error).toEqual({
+        code: "TOOL_TIMEOUT",
+        message: "The tool exceeded its execution time limit.",
+      });
+      expect(harness.executor.getExecution(result.id)).toMatchObject({
+        status: "timed_out",
+        result: null,
+        error: { code: "TOOL_TIMEOUT" },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("supports cancellation of an executing mock tool", async () => {
-    const delayed = createMockAgentTools()[2];
+    const started = deferred<void>();
+    const base = createMockAgentTools()[2];
+    const delayed = {
+      ...base,
+      async execute(input: AgentJsonObject, context: Parameters<typeof base.execute>[1]) {
+        started.resolve();
+        return base.execute(input, context);
+      },
+    };
     const harness = createHarness({ tools: [delayed] });
     const request = { toolId: delayed.id, input: { delayMs: 100, response: "cancel me" } };
     const route = await harness.router.route(request, harness.context());
     if (route.status !== "routed") throw new Error("Expected route.");
     const controller = new AbortController();
     const running = harness.executor.execute(route, harness.context("task-1", controller.signal));
-    setTimeout(() => controller.abort(), 5);
+    await started.promise;
+    controller.abort();
     expect((await running).status).toBe("cancelled");
+  });
+
+  it("retains capacity until a timed-out handler that ignores cancellation settles", async () => {
+    vi.useFakeTimers();
+    try {
+      const started = deferred<void>();
+      const underlying = deferred<{ value: number }>();
+      const handlerSettled = deferred<void>();
+      const tool = {
+        ...createMockAgentTools()[0],
+        timeoutMs: 25,
+        async execute() {
+          started.resolve();
+          try {
+            return await underlying.promise;
+          } finally {
+            handlerSettled.resolve();
+          }
+        },
+      };
+      const harness = createHarness({ tools: [tool], maxConcurrentExecutions: 1 });
+      const firstRoute = await harness.router.route(
+        { toolId: tool.id, input: { operation: "add", left: 1, right: 2 } },
+        harness.context(),
+      );
+      if (firstRoute.status !== "routed") throw new Error("Expected route.");
+      const running = harness.executor.execute(firstRoute, harness.context());
+      await started.promise;
+      await vi.advanceTimersByTimeAsync(tool.timeoutMs);
+      const timedOut = await running;
+      expect(timedOut.status).toBe("timed_out");
+      expect(timedOut.handlerState).toBe("running");
+      expect(harness.executor.forgetTask("task-1")).toBe(false);
+
+      const nextRoute = await harness.router.route(
+        { toolId: tool.id, input: { operation: "add", left: 4, right: 5 } },
+        harness.context(),
+      );
+      if (nextRoute.status !== "routed") throw new Error("Expected second route.");
+      const whileRunning = await harness.executor.execute(nextRoute, harness.context());
+      expect(whileRunning.error?.code).toBe("EXECUTION_LIMIT");
+
+      underlying.resolve({ value: 100 });
+      await handlerSettled.promise;
+      await waitFor(() => harness.executor.getExecution(timedOut.id)?.handlerState === "settled");
+      expect(harness.executor.getExecution(timedOut.id)).toMatchObject({
+        status: "timed_out",
+        handlerState: "settled",
+        result: null,
+        error: { code: "TOOL_TIMEOUT" },
+      });
+      expect((await harness.executor.execute(nextRoute, harness.context())).status).toBe(
+        "completed",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("retains capacity after cancellation until an ignoring handler settles", async () => {
+    const started = deferred<void>();
+    const underlying = deferred<{ value: number }>();
+    const handlerSettled = deferred<void>();
+    const tool = {
+      ...createMockAgentTools()[0],
+      async execute() {
+        started.resolve();
+        try {
+          return await underlying.promise;
+        } finally {
+          handlerSettled.resolve();
+        }
+      },
+    };
+    const harness = createHarness({ tools: [tool], maxConcurrentExecutions: 1 });
+    const controller = new AbortController();
+    const firstRoute = await harness.router.route(
+      { toolId: tool.id, input: { operation: "add", left: 1, right: 2 } },
+      harness.context("task-1", controller.signal),
+    );
+    if (firstRoute.status !== "routed") throw new Error("Expected route.");
+    const running = harness.executor.execute(
+      firstRoute,
+      harness.context("task-1", controller.signal),
+    );
+    await started.promise;
+    controller.abort();
+    const cancelled = await running;
+    expect(cancelled.status).toBe("cancelled");
+    expect(cancelled.handlerState).toBe("running");
+
+    const nextRoute = await harness.router.route(
+      { toolId: tool.id, input: { operation: "add", left: 4, right: 5 } },
+      harness.context(),
+    );
+    if (nextRoute.status !== "routed") throw new Error("Expected second route.");
+    expect((await harness.executor.execute(nextRoute, harness.context())).error?.code).toBe(
+      "EXECUTION_LIMIT",
+    );
+
+    underlying.resolve({ value: 100 });
+    await handlerSettled.promise;
+    await waitFor(() => harness.executor.getExecution(cancelled.id)?.handlerState === "settled");
+    expect(harness.executor.getExecution(cancelled.id)).toMatchObject({
+      status: "cancelled",
+      handlerState: "settled",
+      result: null,
+      error: { code: "TOOL_CANCELLED" },
+    });
+    expect((await harness.executor.execute(nextRoute, harness.context())).status).toBe("completed");
   });
 
   it("hides tool exception details and rejects invalid output", async () => {

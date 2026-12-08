@@ -260,9 +260,18 @@ function RootComponent() {
     let removeOAuthListener: () => void = () => {};
     void import("../lib/native-oauth")
       .then(({ registerNativeOAuthCallbacks }) =>
-        registerNativeOAuthCallbacks(() => {
-          void router.navigate({ to: "/dashboard", replace: true });
-        }),
+        registerNativeOAuthCallbacks(
+          () => {
+            void router.navigate({ to: "/dashboard", replace: true });
+          },
+          (reason) => {
+            void router.navigate({
+              to: "/auth",
+              search: { oauth: reason },
+              replace: true,
+            });
+          },
+        ),
       )
       .then((remove) => {
         if (disposed) remove();

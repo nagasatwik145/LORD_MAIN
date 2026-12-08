@@ -8,11 +8,13 @@ import type {
 import type { AgentToolRegistry } from "./tool-registry";
 import type { AgentToolTaskStateProvider } from "./tool-contracts";
 import type { AgentJsonObject, AgentTaskStatus } from "./types";
+import type { AgentEngineStore } from "./storage";
 
 type PendingApproval = {
   id: string;
   taskId: string;
   toolId: string;
+  stepId?: string;
   toolVersion: string;
   inputFingerprint: string;
   expiresAt: number;
@@ -27,11 +29,13 @@ type AuthorizationGrant = {
   id: string;
   taskId: string;
   toolId: string;
+  stepId?: string;
   toolVersion: string;
   inputFingerprint: string;
   expiresAt: number;
   signal: AbortSignal;
   abortHandler: () => void;
+  revoked: boolean;
 };
 
 export interface AgentToolPermissionManagerOptions {
@@ -44,12 +48,14 @@ export interface AgentToolPermissionManagerOptions {
   authorizationTtlMs?: number;
   maxPendingApprovals?: number;
   maxOutstandingGrants?: number;
+  approvalStore?: Pick<AgentEngineStore, "saveApproval">;
 }
 
 /** Issues one-shot capabilities after schema validation and a fresh permission check. */
 export class AgentToolPermissionManager {
   private readonly pendingApprovals = new Map<string, PendingApproval>();
   private readonly grants = new Map<string, AuthorizationGrant>();
+  private readonly consumingGrants = new Map<string, AuthorizationGrant>();
   private readonly createId: () => string;
   private readonly now: () => number;
   private readonly approvalTtlMs: number;
@@ -86,6 +92,7 @@ export class AgentToolPermissionManager {
     toolId: string,
     rawInput: unknown,
     signal: AbortSignal,
+    stepId?: string,
   ): Promise<AgentToolRouteResult> {
     await this.cleanupExpired();
     const tool = this.options.registry.get(toolId);
@@ -139,6 +146,7 @@ export class AgentToolPermissionManager {
         id: approvalId,
         taskId,
         toolId,
+        ...(stepId ? { stepId } : {}),
         toolVersion: tool.version,
         inputFingerprint: fingerprint,
         reason: decision.reason,
@@ -154,19 +162,45 @@ export class AgentToolPermissionManager {
         return { status: "task_not_active", reason: "The task was cancelled." };
       }
       this.pendingApprovals.set(approvalId, pending);
+      if (this.options.approvalStore) {
+        try {
+          await this.options.approvalStore.saveApproval({
+            id: approvalId,
+            taskId,
+            ...(stepId ? { stepId } : {}),
+            toolId,
+            toolVersion: tool.version,
+            inputFingerprint: fingerprint,
+            status: "pending",
+            createdAt: new Date(pending.createdAt).toISOString(),
+            expiresAt: new Date(pending.expiresAt).toISOString(),
+          });
+        } catch (error) {
+          this.deletePending(approvalId);
+          throw error;
+        }
+      }
       return {
         status: "approval_required",
         taskId,
         toolId,
+        ...(stepId ? { stepId } : {}),
         approvalId,
         reason: decision.reason,
       };
     }
 
-    if (this.grants.size >= this.maxOutstandingGrants) {
+    if (!this.hasGrantCapacity()) {
       return { status: "denied", reason: "Authorization capacity is full." };
     }
-    const authorizationId = this.createGrant(taskId, toolId, tool.version, fingerprint, signal);
+    const authorizationId = this.createGrant(
+      taskId,
+      toolId,
+      tool.version,
+      fingerprint,
+      signal,
+      stepId,
+    );
     if (!authorizationId) {
       return { status: "task_not_active", reason: "The task was cancelled." };
     }
@@ -177,6 +211,7 @@ export class AgentToolPermissionManager {
       toolVersion: tool.version,
       input: validation.input,
       authorizationId,
+      ...(stepId ? { stepId } : {}),
     };
   }
 
@@ -186,10 +221,16 @@ export class AgentToolPermissionManager {
     toolId: string;
     rawInput: unknown;
     approved: boolean;
+    stepId?: string;
   }): Promise<AgentToolRouteResult> {
     await this.cleanupExpired();
     const pending = this.pendingApprovals.get(input.approvalId);
-    if (!pending || pending.taskId !== input.taskId || pending.toolId !== input.toolId) {
+    if (
+      !pending ||
+      pending.taskId !== input.taskId ||
+      pending.toolId !== input.toolId ||
+      pending.stepId !== input.stepId
+    ) {
       return {
         status: "denied",
         reason: "Approval is invalid, expired, or belongs to another request.",
@@ -216,15 +257,20 @@ export class AgentToolPermissionManager {
 
     if (!validPending || !tool || !validation?.valid) {
       this.deletePending(input.approvalId);
+      await this.updateStoredApproval(
+        pending,
+        this.now() >= pending.expiresAt ? "expired" : "invalidated",
+      );
       if (!pending.signal.aborted && (await this.isApprovalTaskAvailable(input.taskId))) {
-        await this.safeResolveTaskApproval(input.taskId, false);
+        await this.safeResolveTaskApproval(input.taskId, false, pending);
       }
       return { status: "denied", reason: "Approval is no longer valid for this task and input." };
     }
 
     if (!input.approved) {
       this.deletePending(input.approvalId);
-      await this.safeResolveTaskApproval(input.taskId, false);
+      await this.updateStoredApproval(pending, "denied");
+      await this.safeResolveTaskApproval(input.taskId, false, pending);
       return { status: "denied", reason: "Tool execution was denied." };
     }
 
@@ -244,48 +290,71 @@ export class AgentToolPermissionManager {
     } catch {
       decision = { decision: "deny", reason: "Permission check failed; tool access denied." };
     }
+    const approvalTaskAvailable = await this.isApprovalTaskAvailable(input.taskId);
+    const currentTool = this.options.registry.get(input.toolId);
     if (
       this.pendingApprovals.get(input.approvalId) !== pending ||
       pending.signal.aborted ||
-      !(await this.isApprovalTaskAvailable(input.taskId))
+      !currentTool ||
+      !currentTool.enabled ||
+      currentTool.version !== pending.toolVersion ||
+      !approvalTaskAvailable
     ) {
       this.deletePending(input.approvalId);
+      await this.safeResolveTaskApproval(input.taskId, false, pending);
       return { status: "denied", reason: "The task changed while approval was being resolved." };
     }
     this.deletePending(input.approvalId);
     if (decision.decision === "deny") {
-      await this.safeResolveTaskApproval(input.taskId, false);
+      await this.updateStoredApproval(pending, "denied");
+      await this.safeResolveTaskApproval(input.taskId, false, pending);
       return { status: "denied", reason: decision.reason };
     }
 
-    const taskApprovalResolved = await this.safeResolveTaskApproval(input.taskId, true);
+    const taskApprovalResolved = await this.safeResolveTaskApproval(input.taskId, true, pending);
     if (!taskApprovalResolved) {
       return { status: "denied", reason: "The task did not accept the approval transition." };
     }
+    const approvalTaskAvailableAfterTransition = await this.isApprovalTaskAvailable(input.taskId);
+    const currentToolAfterTransition = this.options.registry.get(input.toolId);
+    if (
+      pending.signal.aborted ||
+      this.now() >= pending.expiresAt ||
+      !approvalTaskAvailableAfterTransition ||
+      !currentToolAfterTransition ||
+      !currentToolAfterTransition.enabled ||
+      currentToolAfterTransition.version !== pending.toolVersion
+    ) {
+      await this.safeResolveTaskApproval(input.taskId, false, pending);
+      return { status: "denied", reason: "The approved tool changed before authorization." };
+    }
+    await this.updateStoredApproval(pending, "approved");
 
-    if (this.grants.size >= this.maxOutstandingGrants) {
-      await this.safeResolveTaskApproval(input.taskId, false);
+    if (!this.hasGrantCapacity()) {
+      await this.safeResolveTaskApproval(input.taskId, false, pending);
       return { status: "denied", reason: "Authorization capacity is full." };
     }
 
     const authorizationId = this.createGrant(
       input.taskId,
       tool.id,
-      tool.version,
+      pending.toolVersion,
       pending.inputFingerprint,
       pending.signal,
+      pending.stepId,
     );
     if (!authorizationId) {
-      await this.safeResolveTaskApproval(input.taskId, false);
+      await this.safeResolveTaskApproval(input.taskId, false, pending);
       return { status: "denied", reason: "The task was cancelled before authorization." };
     }
     return {
       status: "routed",
       taskId: input.taskId,
       toolId: tool.id,
-      toolVersion: tool.version,
+      toolVersion: pending.toolVersion,
       input: validation.input,
       authorizationId,
+      ...(pending.stepId ? { stepId: pending.stepId } : {}),
     };
   }
 
@@ -295,22 +364,31 @@ export class AgentToolPermissionManager {
     toolId: string,
     toolVersion: string,
     input: AgentJsonObject,
+    stepId?: string,
   ): Promise<boolean> {
     await this.cleanupExpired();
     const grant = this.grants.get(authorizationId);
+    if (!grant) return false;
     this.deleteGrant(authorizationId);
-    if (
-      !grant ||
-      grant.taskId !== taskId ||
-      grant.toolId !== toolId ||
-      grant.toolVersion !== toolVersion ||
-      this.now() >= grant.expiresAt ||
-      grant.inputFingerprint !== stableAgentJson(input) ||
-      !(await this.isRunnableTask(taskId))
-    ) {
-      return false;
+    this.consumingGrants.set(authorizationId, grant);
+    try {
+      if (
+        grant.revoked ||
+        grant.signal.aborted ||
+        grant.taskId !== taskId ||
+        grant.toolId !== toolId ||
+        grant.toolVersion !== toolVersion ||
+        grant.stepId !== stepId ||
+        this.now() >= grant.expiresAt ||
+        grant.inputFingerprint !== stableAgentJson(input)
+      ) {
+        return false;
+      }
+      const runnable = await this.isRunnableTask(taskId);
+      return runnable && !grant.revoked && !grant.signal.aborted && this.now() < grant.expiresAt;
+    } finally {
+      this.consumingGrants.delete(authorizationId);
     }
-    return true;
   }
 
   invalidateTask(taskId: string): void {
@@ -318,8 +396,20 @@ export class AgentToolPermissionManager {
       if (pending.taskId === taskId) this.deletePending(id);
     }
     for (const [id, grant] of this.grants) {
-      if (grant.taskId === taskId) this.deleteGrant(id);
+      if (grant.taskId === taskId) this.revokeGrant(id);
     }
+    for (const grant of this.consumingGrants.values()) {
+      if (grant.taskId === taskId) grant.revoked = true;
+    }
+  }
+
+  async invalidateTaskPersistent(taskId: string): Promise<void> {
+    for (const [id, pending] of this.pendingApprovals) {
+      if (pending.taskId !== taskId) continue;
+      this.deletePending(id);
+      await this.updateStoredApproval(pending, "invalidated");
+    }
+    this.invalidateTask(taskId);
   }
 
   private async isRunnableTask(taskId: string): Promise<boolean> {
@@ -340,9 +430,22 @@ export class AgentToolPermissionManager {
     }
   }
 
-  private async safeResolveTaskApproval(taskId: string, approved: boolean): Promise<boolean> {
+  private async safeResolveTaskApproval(
+    taskId: string,
+    approved: boolean,
+    pending?: PendingApproval,
+  ): Promise<boolean> {
     try {
-      return await this.options.taskStates.resolveApproval(taskId, approved);
+      return await this.options.taskStates.resolveApproval(
+        taskId,
+        approved,
+        pending
+          ? {
+              approvalId: pending.id,
+              ...(pending.stepId ? { stepId: pending.stepId } : {}),
+            }
+          : undefined,
+      );
     } catch {
       return false;
     }
@@ -355,19 +458,95 @@ export class AgentToolPermissionManager {
     this.pendingApprovals.delete(id);
   }
 
+  private createGrant(
+    taskId: string,
+    toolId: string,
+    toolVersion: string,
+    inputFingerprint: string,
+    signal: AbortSignal,
+    stepId?: string,
+  ): string | undefined {
+    if (!this.hasGrantCapacity()) return undefined;
+    const authorizationId = this.createId();
+    if (this.grants.has(authorizationId) || this.consumingGrants.has(authorizationId))
+      return undefined;
+    const grant: AuthorizationGrant = {
+      id: authorizationId,
+      taskId,
+      toolId,
+      ...(stepId ? { stepId } : {}),
+      toolVersion,
+      inputFingerprint,
+      signal,
+      abortHandler: () => this.revokeGrant(authorizationId),
+      revoked: false,
+      expiresAt: this.now() + this.authorizationTtlMs,
+    };
+    if (signal.aborted) return undefined;
+    this.grants.set(authorizationId, grant);
+    signal.addEventListener("abort", grant.abortHandler, { once: true });
+    if (signal.aborted) {
+      this.revokeGrant(authorizationId);
+      return undefined;
+    }
+    return authorizationId;
+  }
+
+  private hasGrantCapacity(): boolean {
+    return this.grants.size + this.consumingGrants.size < this.maxOutstandingGrants;
+  }
+
+  private deleteGrant(id: string): void {
+    const grant = this.grants.get(id);
+    if (!grant) return;
+    grant.signal.removeEventListener("abort", grant.abortHandler);
+    this.grants.delete(id);
+  }
+
+  private revokeGrant(id: string): void {
+    const grant = this.grants.get(id) ?? this.consumingGrants.get(id);
+    if (!grant) return;
+    grant.revoked = true;
+    grant.signal.removeEventListener("abort", grant.abortHandler);
+    this.grants.delete(id);
+  }
+
   private async cleanupExpired(): Promise<void> {
     const now = this.now();
     for (const [id, pending] of this.pendingApprovals) {
       if (now >= pending.expiresAt || pending.signal.aborted) {
         this.deletePending(id);
+        await this.updateStoredApproval(
+          pending,
+          pending.signal.aborted ? "invalidated" : "expired",
+        );
         if (!pending.signal.aborted && (await this.isApprovalTaskAvailable(pending.taskId))) {
-          await this.safeResolveTaskApproval(pending.taskId, false);
+          await this.safeResolveTaskApproval(pending.taskId, false, pending);
         }
       }
     }
     for (const [id, grant] of this.grants) {
-      if (now >= grant.expiresAt) this.grants.delete(id);
+      if (now >= grant.expiresAt) this.revokeGrant(id);
     }
+  }
+
+  private async updateStoredApproval(
+    pending: PendingApproval,
+    status: "approved" | "denied" | "expired" | "invalidated",
+  ): Promise<void> {
+    if (!this.options.approvalStore) return;
+    await this.options.approvalStore.saveApproval({
+      id: pending.id,
+      taskId: pending.taskId,
+      ...(pending.stepId ? { stepId: pending.stepId } : {}),
+      toolId: pending.toolId,
+      toolVersion: pending.toolVersion,
+      inputFingerprint: pending.inputFingerprint,
+      status,
+      createdAt: new Date(pending.createdAt).toISOString(),
+      expiresAt: new Date(pending.expiresAt).toISOString(),
+      resolvedAt: new Date(this.now()).toISOString(),
+    });
   }
 }
 

@@ -6,10 +6,10 @@ def releaseKeyAlias = System.getenv('LORD_ANDROID_KEY_ALIAS')
 def releaseKeyPassword = System.getenv('LORD_ANDROID_KEY_PASSWORD')
 
 android {
-    namespace = "com.nagasatwik145.lordai"
+    namespace = "com.nsk.lordai"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.nagasatwik145.lordai"
+        applicationId "com.nsk.lordai"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

@@ -9,9 +9,14 @@ import { supabase } from "@/integrations/supabase/client";
 import { ParticleField } from "./ParticleField";
 import { HealthHud } from "./HealthHud";
 import { NavigationDock } from "./NavigationDock";
-import { PRIMARY_NAVIGATION, SECONDARY_NAVIGATION } from "./app-navigation";
+import { Capacitor } from "@capacitor/core";
+import { APP_NAVIGATION, ANDROID_NAVIGATION } from "./app-navigation";
 import { AppCommandPalette } from "@/features/command-palette/app-command-palette";
 import { isAuthorizedHealthCenterUser } from "@/lib/health-center-access";
+
+const activeNavigation = Capacitor.isNativePlatform() ? ANDROID_NAVIGATION : APP_NAVIGATION;
+const PRIMARY_NAVIGATION = activeNavigation.filter(({ to }) => ["/", "/chat", "/study"].includes(to));
+const SECONDARY_NAVIGATION = activeNavigation.filter((item) => !PRIMARY_NAVIGATION.some((primary) => primary.to === item.to));
 
 export function AppShell({ children }: { children: ReactNode }) {
   const location = useLocation();

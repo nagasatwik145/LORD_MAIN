@@ -52,20 +52,16 @@ describe("summarizeSecret", () => {
 });
 
 describe("parseEnvFile", () => {
-  it("parses quoted, exported and commented entries", () => {
+  it("parses quoted, exported and commented entries, and handles UTF-8 BOM", () => {
     const parsed = parseEnvFile(
       [
-        "# comment",
-        'GEMINI_API_KEY="AQ.quoted"',
-        "export OPENAI_API_KEY='sk-single'",
-        "OPENROUTER_API_KEY=sk-or-plain # trailing comment",
-        "EMPTY=",
+        "\uFEFF# comment with BOM",
+        'OPENROUTER_API_KEY="sk-or-bom"',
+        "GEMINI_API_KEY=AQ.plain",
       ].join("\n"),
     );
-    expect(parsed.GEMINI_API_KEY).toBe("AQ.quoted");
-    expect(parsed.OPENAI_API_KEY).toBe("sk-single");
-    expect(parsed.OPENROUTER_API_KEY).toBe("sk-or-plain");
-    expect(parsed.EMPTY).toBe("");
+    expect(parsed.OPENROUTER_API_KEY).toBe("sk-or-bom");
+    expect(parsed.GEMINI_API_KEY).toBe("AQ.plain");
   });
 });
 

@@ -8,7 +8,15 @@ export type AgentTaskStatus =
   | "failed"
   | "cancelled";
 
-export type AgentStepStatus = "pending" | "completed" | "failed" | "skipped";
+export type AgentStepStatus =
+  | "pending"
+  | "queued"
+  | "running"
+  | "awaiting_approval"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "skipped";
 
 export type AgentJsonValue =
   string | number | boolean | null | AgentJsonValue[] | { [key: string]: AgentJsonValue };
@@ -43,6 +51,10 @@ export interface AgentTaskStep extends PlannedAgentStep {
   status: AgentStepStatus;
   result: AgentStepResult | null;
   error: AgentTaskError | null;
+  approvalId: string | null;
+  toolExecutionId: string | null;
+  recoveryState: "clear" | "outcome_unknown";
+  unresolvedExecutionAttemptId: string | null;
 }
 
 export interface AgentTaskResult {
@@ -64,12 +76,16 @@ export interface AgentTask {
   request: string;
   status: AgentTaskStatus;
   steps: AgentTaskStep[];
+  activeStepIds: string[];
   currentStepId: string | null;
   createdAt: string;
   updatedAt: string;
   context: AgentTaskContext;
   result: AgentTaskResult | null;
   error: AgentTaskError | null;
+  recoveryState: "clear" | "blocked_outcome_unknown";
+  unresolvedExecutionAttemptIds: string[];
+  recoveryUpdatedAt: string | null;
 }
 
 export interface CreateAgentTaskInput {

@@ -2,11 +2,14 @@ import type { CapacitorConfig } from "@capacitor/cli";
 import { KeyboardResize, KeyboardStyle } from "@capacitor/keyboard";
 
 const config: CapacitorConfig = {
-  appId: "com.nagasatwik145.lordai",
+  appId: "com.nsk.lordai",
   appName: "Lord AI",
   webDir: "dist/client",
   server: {
     androidScheme: "https",
+  },
+  android: {
+    allowMixedContent: true,
   },
   plugins: {
     SplashScreen: {

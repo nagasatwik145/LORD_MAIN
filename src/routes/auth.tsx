@@ -19,6 +19,9 @@ type Mode = "signin" | "signup" | "forgot";
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
+  validateSearch: (search: Record<string, unknown>) => ({
+    oauth: search.oauth === "cancelled" || search.oauth === "failed" ? search.oauth : undefined,
+  }),
   beforeLoad: async () => {
     const { data } = await supabase.auth.getSession();
     if (data.session?.user) {
@@ -40,6 +43,7 @@ export const Route = createFileRoute("/auth")({
 
 function AuthPage() {
   const navigate = useNavigate();
+  const { oauth } = Route.useSearch();
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -332,9 +336,17 @@ function AuthPage() {
                     {error}
                   </p>
                 )}
-                {info && (
+                {(info ||
+                  (oauth === "cancelled"
+                    ? "Google sign-in was cancelled."
+                    : oauth === "failed"
+                      ? "Google sign-in could not be completed. Please try again."
+                      : null)) && (
                   <p className="auth-feedback auth-feedback-info" role="status">
-                    {info}
+                    {info ||
+                      (oauth === "cancelled"
+                        ? "Google sign-in was cancelled."
+                        : "Google sign-in could not be completed. Please try again.")}
                   </p>
                 )}
 

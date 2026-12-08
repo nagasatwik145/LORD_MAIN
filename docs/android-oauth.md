@@ -3,7 +3,7 @@
 The Android Google sign-in uses the installed app's callback:
 
 ```text
-com.nagasatwik145.lordai://auth/callback
+com.nsk.lordai://auth/callback
 ```
 
 ## Supabase Auth
@@ -11,7 +11,7 @@ com.nagasatwik145.lordai://auth/callback
 In **Authentication → URL Configuration → Redirect URLs**, add this exact URL:
 
 ```text
-com.nagasatwik145.lordai://auth/callback
+com.nsk.lordai://auth/callback
 ```
 
 Keep the exact production website redirect URLs already in use. Website Google sign-in returns to `https://<production-host>/auth`; email confirmation returns to `https://<production-host>/chat`; password reset returns to `https://<production-host>/reset-password`. Add the corresponding exact URLs/origins used by each production website if they are not already allowed. Do not replace them with the mobile callback or use a wildcard.

@@ -2,16 +2,17 @@ import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
 
-export const ANDROID_OAUTH_CALLBACK = "com.nagasatwik145.lordai://auth/callback";
+export const ANDROID_OAUTH_CALLBACK = "com.nsk.lordai://auth/callback";
 
+export type OAuthFailure = "cancelled" | "failed";
 export type OAuthCallback =
-  { type: "code"; code: string } | { type: "error" } | { type: "invalid" };
+  { type: "code"; code: string } | { type: "error"; reason: OAuthFailure } | { type: "invalid" };
 
 export function parseAndroidOAuthCallback(value: string): OAuthCallback {
   try {
     const url = new URL(value);
     if (
-      url.protocol !== "com.nagasatwik145.lordai:" ||
+      url.protocol !== "com.nsk.lordai:" ||
       url.hostname !== "auth" ||
       url.pathname !== "/callback" ||
       url.port ||
@@ -21,7 +22,10 @@ export function parseAndroidOAuthCallback(value: string): OAuthCallback {
       return { type: "invalid" };
     }
     if (url.searchParams.has("error") || url.searchParams.has("error_description")) {
-      return { type: "error" };
+      return {
+        type: "error",
+        reason: url.searchParams.get("error") === "access_denied" ? "cancelled" : "failed",
+      };
     }
     const code = url.searchParams.get("code");
     return code ? { type: "code", code } : { type: "invalid" };
@@ -33,6 +37,7 @@ export function parseAndroidOAuthCallback(value: string): OAuthCallback {
 export function createOAuthCallbackProcessor(
   exchange: (code: string) => Promise<{ session: { user: unknown } | null; error?: unknown }>,
   onAuthenticated: () => void,
+  onFailure: (reason: OAuthFailure) => void = () => {},
 ) {
   const exchanges = new Map<string, Promise<void>>();
 
@@ -45,8 +50,9 @@ export function createOAuthCallbackProcessor(
     const exchangePromise = exchange(callback.code)
       .then(({ session, error }) => {
         if (!error && session?.user) onAuthenticated();
+        else onFailure("failed");
       })
-      .catch(() => undefined);
+      .catch(() => onFailure("failed"));
     exchanges.set(callback.code, exchangePromise);
     return exchangePromise;
   };
@@ -56,7 +62,10 @@ export function getOAuthRedirect(isNative: boolean, origin: string) {
   return isNative ? ANDROID_OAUTH_CALLBACK : `${origin}/auth`;
 }
 
-export async function registerNativeOAuthCallbacks(onAuthenticated: () => void) {
+export async function registerNativeOAuthCallbacks(
+  onAuthenticated: () => void,
+  onFailure: (reason: OAuthFailure) => void,
+) {
   if (!Capacitor.isNativePlatform()) return () => undefined;
   let active = true;
   const { supabase } = await import("@/integrations/supabase/client");
@@ -69,12 +78,16 @@ export async function registerNativeOAuthCallbacks(onAuthenticated: () => void) 
     () => {
       if (active) onAuthenticated();
     },
+    (reason) => {
+      if (active) onFailure(reason);
+    },
   );
 
   const receiveCallback = async (url: string) => {
     const callback = parseAndroidOAuthCallback(url);
     if (callback.type === "error") {
       await Browser.close().catch(() => undefined);
+      if (active) onFailure(callback.reason);
       return;
     }
     if (callback.type === "code") await processCallback(url);

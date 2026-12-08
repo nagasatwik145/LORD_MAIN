@@ -1,4 +1,4 @@
-package com.nagasatwik145.lordai;
+package com.nsk.lordai;
 
 import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;

@@ -1,4 +1,4 @@
-package com.nagasatwik145.lordai;
+package com.nsk.lordai;
 
 import com.getcapacitor.BridgeActivity;
 import android.os.Bundle;

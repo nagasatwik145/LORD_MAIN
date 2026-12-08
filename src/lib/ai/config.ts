@@ -1,4 +1,5 @@
 import { PROVIDER_CONFIG } from "@/config/lord-config";
+import { readEnvApiKey } from "@/lib/env.server";
 
 export interface AIConfig {
   openRouterApiKey: string;
@@ -12,7 +13,7 @@ export class AIConfigurationError extends Error {
 }
 
 export function getAIConfig(): AIConfig {
-  const apiKey = process.env[PROVIDER_CONFIG.openrouter.apiKeyEnv]?.trim();
+  const apiKey = readEnvApiKey(PROVIDER_CONFIG.openrouter.apiKeyEnv);
   if (!apiKey) {
     throw new AIConfigurationError("OpenRouter API key is missing.");
   }

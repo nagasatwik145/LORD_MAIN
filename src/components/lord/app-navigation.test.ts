@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APP_NAVIGATION, PRIMARY_NAVIGATION, SECONDARY_NAVIGATION } from "./app-navigation";
+import { APP_NAVIGATION, ANDROID_NAVIGATION } from "./app-navigation";
 
 describe("app navigation", () => {
   it("uses unique destinations and sends Tasks to the unified task center", () => {
@@ -13,16 +13,16 @@ describe("app navigation", () => {
     );
   });
 
-  it("keeps primary destinations and exposes every other destination as secondary", () => {
-    expect(PRIMARY_NAVIGATION.map(({ to }) => to)).toEqual(["/", "/chat", "/study"]);
-
-    const allDestinations = [
-      ...PRIMARY_NAVIGATION.map(({ to }) => to),
-      ...SECONDARY_NAVIGATION.map(({ to }) => to),
-    ];
-    expect(new Set(allDestinations)).toEqual(new Set(APP_NAVIGATION.map(({ to }) => to)));
-    expect((APP_NAVIGATION.map(({ to }) => to) as readonly string[]).includes("/voice")).toBe(
-      false,
-    );
+  it("contains exactly the seven approved sections for Android navigation", () => {
+    const androidDestinations = ANDROID_NAVIGATION.map(({ to }) => to);
+    expect(androidDestinations).toEqual([
+      "/",
+      "/chat",
+      "/memory",
+      "/command-center",
+      "/study",
+      "/calendar",
+      "/tasks",
+    ]);
   });
 });

@@ -6,12 +6,13 @@ import { assertToolExecutionTransition } from "./tool-lifecycle";
 import type {
   AgentToolExecutionContext,
   AgentToolExecutionError,
+  AgentToolHandlerSettlementListener,
   AgentToolExecutionRecord,
   AgentToolExecutionRequest,
   AgentToolExecutionStatus,
   AgentToolTaskStateProvider,
 } from "./tool-contracts";
-import type { AgentExecutionContext, AgentJsonValue } from "./types";
+import type { AgentExecutionContext, AgentJsonValue, AgentTaskStatus } from "./types";
 
 const ACTIVE_TASK_STATUSES = new Set(["ready", "executing"]);
 
@@ -23,6 +24,15 @@ export interface AgentToolExecutorOptions {
   now?: () => Date;
   maxConcurrentExecutions?: number;
   maxTrackedExecutions?: number;
+  beforeHandler?: (
+    record: AgentToolExecutionRecord,
+    request: AgentToolExecutionRequest,
+  ) => void | Promise<void>;
+  beforeHandlerInvocation?: (record: AgentToolExecutionRecord) => void | Promise<void>;
+  authorizeHandlerInvocation?: (
+    record: AgentToolExecutionRecord,
+    request: AgentToolExecutionRequest,
+  ) => void | Promise<void>;
 }
 
 /** Executes only requests carrying a one-shot grant minted by the permission manager. */
@@ -30,6 +40,7 @@ export class AgentToolExecutor {
   private readonly records = new Map<string, AgentToolExecutionRecord>();
   private readonly executionKeys = new Map<string, string>();
   private readonly controllers = new Map<string, AbortController>();
+  private readonly activeHandlers = new Set<string>();
   private reservedExecutionSlots = 0;
   private readonly createId: () => string;
   private readonly now: () => Date;
@@ -59,8 +70,9 @@ export class AgentToolExecutor {
   async execute(
     request: AgentToolExecutionRequest,
     context: AgentExecutionContext,
+    onHandlerSettled?: AgentToolHandlerSettlementListener,
   ): Promise<AgentToolExecutionRecord> {
-    const record = this.createRecord(request.taskId, request.toolId);
+    const record = this.createRecord(request.taskId, request.toolId, request.stepId);
     if (!record)
       return this.ephemeralFailure(request, "EXECUTION_LIMIT", "Execution capacity is full.");
     this.transition(record, "validating");
@@ -85,7 +97,12 @@ export class AgentToolExecutor {
       this.finish(record, "denied", "INVALID_INPUT", "Tool input did not match its schema.");
       return cloneRecord(record);
     }
-    const key = `${request.taskId}:${request.toolId}:${stableAgentJson(validation.input)}`;
+    const key = JSON.stringify([
+      request.taskId,
+      request.stepId ?? null,
+      request.toolId,
+      stableAgentJson(validation.input),
+    ]);
     if (this.executionKeys.has(key)) {
       this.finish(
         record,
@@ -102,30 +119,53 @@ export class AgentToolExecutor {
     this.executionKeys.set(key, record.id);
     this.reservedExecutionSlots += 1;
 
-    const authorized = await this.options.permissions.consumeAuthorization(
-      request.authorizationId,
-      request.taskId,
-      tool.id,
-      tool.version,
-      validation.input,
-    );
-    if (!authorized) {
-      this.reservedExecutionSlots -= 1;
-      this.executionKeys.delete(key);
-      this.finish(
-        record,
-        "denied",
-        "PERMISSION_DENIED",
-        "Tool authorization is missing or no longer valid.",
+    let authorized = false;
+    try {
+      authorized = await this.options.permissions.consumeAuthorization(
+        request.authorizationId,
+        request.taskId,
+        tool.id,
+        tool.version,
+        validation.input,
+        request.stepId,
       );
+    } catch {
+      authorized = false;
+    }
+    if (!authorized) {
+      this.releaseReservation(key);
+      if (context.signal.aborted) {
+        this.finish(record, "cancelled", "TOOL_CANCELLED", "The task was cancelled.");
+      } else {
+        this.finish(
+          record,
+          "denied",
+          "PERMISSION_DENIED",
+          "Tool authorization is missing or no longer valid.",
+        );
+      }
       return cloneRecord(record);
     }
 
-    const taskStatus = await this.options.taskStates.getTaskStatus(request.taskId);
+    let taskStatus: AgentTaskStatus | undefined;
+    try {
+      taskStatus = await this.options.taskStates.getTaskStatus(request.taskId);
+    } catch {
+      this.releaseReservation(key);
+      if (context.signal.aborted) {
+        this.finish(record, "cancelled", "TOOL_CANCELLED", "The task was cancelled.");
+      } else {
+        this.finish(record, "denied", "TASK_NOT_ACTIVE", "The task state could not be verified.");
+      }
+      return cloneRecord(record);
+    }
     if (!ACTIVE_TASK_STATUSES.has(taskStatus ?? "") || context.signal.aborted) {
-      this.reservedExecutionSlots -= 1;
-      this.executionKeys.delete(key);
-      this.finish(record, "denied", "TASK_NOT_ACTIVE", "The task is not in an executable state.");
+      this.releaseReservation(key);
+      if (context.signal.aborted) {
+        this.finish(record, "cancelled", "TOOL_CANCELLED", "The task was cancelled.");
+      } else {
+        this.finish(record, "denied", "TASK_NOT_ACTIVE", "The task is not in an executable state.");
+      }
       return cloneRecord(record);
     }
 
@@ -141,13 +181,37 @@ export class AgentToolExecutor {
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     let rejectOnAbort: (() => void) | undefined;
     try {
+      await this.options.beforeHandler?.(cloneRecord(record), request);
       const toolContext: AgentToolExecutionContext = {
         ...context,
         signal: controller.signal,
         toolId: tool.id,
         toolVersion: tool.version,
       };
-      const execution = Promise.resolve().then(() => tool.execute(validation.input, toolContext));
+      const execution = Promise.resolve().then(async () => {
+        if (controller.signal.aborted) throw new Error("TOOL_CANCELLED");
+        await this.options.beforeHandlerInvocation?.(cloneRecord(record));
+        if (controller.signal.aborted) throw new Error("TOOL_CANCELLED");
+        await this.options.authorizeHandlerInvocation?.(cloneRecord(record), request);
+        if (controller.signal.aborted) throw new Error("TOOL_CANCELLED");
+        record.handlerState = "running";
+        return tool.execute(validation.input, toolContext);
+      });
+      this.activeHandlers.add(record.id);
+      const observedExecution = execution.then(
+        async (output) => {
+          if (record.handlerState === "running") {
+            await this.handlerSettled(record, onHandlerSettled);
+          }
+          return output;
+        },
+        async (error: unknown) => {
+          if (record.handlerState === "running") {
+            await this.handlerSettled(record, onHandlerSettled);
+          }
+          throw error;
+        },
+      );
       const aborted = new Promise<never>((_, reject) => {
         rejectOnAbort = () => reject(new Error("TOOL_CANCELLED"));
         if (controller.signal.aborted) rejectOnAbort();
@@ -160,7 +224,7 @@ export class AgentToolExecutor {
           reject(new Error("TOOL_TIMEOUT"));
         }, tool.timeoutMs);
       });
-      const output = await Promise.race([execution, timeout, aborted]);
+      const output = await Promise.race([observedExecution, timeout, aborted]);
       if (context.signal.aborted || controller.signal.aborted) {
         this.finish(record, "cancelled", "TOOL_CANCELLED", "The task was cancelled.");
       } else {
@@ -180,7 +244,7 @@ export class AgentToolExecutor {
           "TOOL_TIMEOUT",
           "The tool exceeded its execution time limit.",
         );
-      } else if (context.signal.aborted) {
+      } else if (context.signal.aborted || controller.signal.aborted) {
         this.finish(record, "cancelled", "TOOL_CANCELLED", "The task was cancelled.");
       } else {
         this.finish(
@@ -194,6 +258,7 @@ export class AgentToolExecutor {
       if (timeoutId) clearTimeout(timeoutId);
       context.signal.removeEventListener("abort", relayAbort);
       if (rejectOnAbort) controller.signal.removeEventListener("abort", rejectOnAbort);
+      if (record.handlerState !== "running") this.activeHandlers.delete(record.id);
       this.controllers.delete(record.id);
     }
     return cloneRecord(record);
@@ -210,7 +275,11 @@ export class AgentToolExecutor {
   forgetTask(taskId: string): boolean {
     if (
       [...this.records.values()].some(
-        (record) => record.taskId === taskId && record.status === "executing",
+        (record) =>
+          record.taskId === taskId &&
+          (record.status === "validating" ||
+            record.status === "executing" ||
+            this.activeHandlers.has(record.id)),
       )
     ) {
       return false;
@@ -227,7 +296,11 @@ export class AgentToolExecutor {
     return true;
   }
 
-  private createRecord(taskId: string, toolId: string): AgentToolExecutionRecord | undefined {
+  private createRecord(
+    taskId: string,
+    toolId: string,
+    stepId?: string,
+  ): AgentToolExecutionRecord | undefined {
     if (this.records.size >= this.maxTrackedExecutions) return undefined;
     const id = this.createId();
     if (this.records.has(id)) return undefined;
@@ -236,7 +309,9 @@ export class AgentToolExecutor {
       id,
       taskId,
       toolId,
+      ...(stepId ? { stepId } : {}),
       status: "queued",
+      handlerState: "not_started",
       createdAt: now,
       updatedAt: now,
       result: null,
@@ -256,7 +331,9 @@ export class AgentToolExecutor {
       id: this.createId(),
       taskId: request.taskId,
       toolId: request.toolId,
+      ...(request.stepId ? { stepId: request.stepId } : {}),
       status: "denied",
+      handlerState: "not_started",
       createdAt: now,
       updatedAt: now,
       result: null,
@@ -265,7 +342,28 @@ export class AgentToolExecutor {
   }
 
   private activeExecutionCount(): number {
-    return [...this.records.values()].filter((record) => record.status === "executing").length;
+    return this.activeHandlers.size;
+  }
+
+  private releaseReservation(key: string): void {
+    this.reservedExecutionSlots -= 1;
+    this.executionKeys.delete(key);
+  }
+
+  private async handlerSettled(
+    record: AgentToolExecutionRecord,
+    listener?: AgentToolHandlerSettlementListener,
+  ): Promise<void> {
+    if (record.handlerState === "settled") return;
+    if (record.handlerState === "running") record.handlerState = "settled";
+    this.activeHandlers.delete(record.id);
+    if (record.handlerState === "settled" && listener) {
+      try {
+        await listener(cloneRecord(record));
+      } catch {
+        // Settlement observers cannot affect tool execution.
+      }
+    }
   }
 
   private transition(record: AgentToolExecutionRecord, status: AgentToolExecutionStatus): void {

@@ -8,6 +8,26 @@ export interface OpenRouterStreamEvent {
   delta: string;
 }
 
+function hasMultimodalContent(messages: readonly ChatMessage[]): boolean {
+  return messages.some(
+    (message) => (message.images?.length ?? 0) > 0 || (message.files?.length ?? 0) > 0,
+  );
+}
+
+function resolveOpenRouterModel(model: string, messages: readonly ChatMessage[]): string {
+  const isFree =
+    !model || model === "openrouter/free" || model.includes(":free") || !model.includes("/");
+  if (!isFree) {
+    return model; // Pro model IDs are preserved
+  }
+  if (hasMultimodalContent(messages)) {
+    // For vision/multimodal requests, use a verified free vision-capable model
+    return "google/gemma-4-31b-it:free";
+  }
+  // For normal free text requests, route using openrouter/free
+  return "openrouter/free";
+}
+
 export class OpenRouterClient {
   constructor(private readonly apiKey: string) {}
 
@@ -17,8 +37,9 @@ export class OpenRouterClient {
     signal?: AbortSignal,
     maxTokens = 1400,
   ): Promise<string> {
+    const resolvedModel = resolveOpenRouterModel(model, messages);
     const body = {
-      model,
+      model: resolvedModel,
       messages: messages.map((message) => ({
         role: message.role,
         content: message.content,
@@ -83,8 +104,9 @@ export class OpenRouterClient {
     signal?: AbortSignal,
     maxTokens = 1400,
   ): AsyncGenerator<OpenRouterStreamEvent> {
+    const resolvedModel = resolveOpenRouterModel(model, messages);
     const body: OpenRouterRequest = {
-      model,
+      model: resolvedModel,
       messages: messages.map((message) => {
         const files = message.files ?? [];
         const images = message.images ?? [];
@@ -122,7 +144,7 @@ export class OpenRouterClient {
 
     console.info("OpenRouter request started", {
       url: OPENROUTER_URL,
-      model,
+      model: resolvedModel,
       stream: body.stream,
       messageCount: messages.length,
       inputCharacters: messages.reduce((total, message) => total + message.content.length, 0),
@@ -216,6 +238,7 @@ function parseSseLine(line: string): OpenRouterStreamEvent | null | undefined {
 
   try {
     const parsed = JSON.parse(payload) as {
+      model?: string;
       choices?: Array<{ delta?: { content?: unknown; reasoning?: unknown } }>;
       error?: { code?: number; message?: string };
     };

@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, type UIMessage } from "ai";
+import { DefaultChatTransport, type ChatTransport, type UIMessage } from "ai";
 import { z } from "zod";
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -9,6 +9,7 @@ import {
   History,
   Copy,
   Check,
+  Cpu,
   RefreshCcw,
   Search,
   Pin,
@@ -41,6 +42,7 @@ import {
   type WebResearchStatus,
 } from "@/lib/ai/web-sources";
 import { useChatModelCatalog } from "@/lib/ai/use-chat-model-catalog";
+import { createLocalQwenChatTransport } from "@/lib/ai/local-qwen-chat-transport";
 import { claimRequestOnce } from "@/lib/ai/request-dedup";
 import {
   ChatAttachmentPreview,
@@ -409,6 +411,10 @@ function ChatPage() {
 
   const [mode, setMode] = usePersistedState<LordMode>("chat-mode", DEFAULT_MODE);
   const [modelId, setModelId] = usePersistedState<string>("chat-model-id", FREE_CHAT_MODEL_IDS[0]);
+  const [localChatMode, setLocalChatMode] = usePersistedState("chat-local-mode", false);
+  const isLocalChatActive = localChatMode || mode === "local";
+  const localChatModeRef = useRef(localChatMode);
+  localChatModeRef.current = isLocalChatActive;
   const [councilEnabled, setCouncilEnabled] = useState(false);
   const [councilProgress, setCouncilProgress] = useState<CouncilProgress | null>(null);
   const councilEnabledRef = useRef(councilEnabled);
@@ -781,15 +787,24 @@ function ChatPage() {
   const initialMessagesRef = useRef(initialMessages);
   initialMessagesRef.current = initialMessages;
 
-  const transport = useMemo(
-    () =>
-      new DefaultChatTransport({
-        api: `${getApiBaseUrl()}/api/chat`,
-        headers: getSupabaseAuthHeaders,
-        body: () => requestBodyRef.current,
-      }),
-    [],
-  );
+  const transport = useMemo<ChatTransport<UIMessage>>(() => {
+    const remoteTransport = new DefaultChatTransport({
+      api: `${getApiBaseUrl()}/api/chat`,
+      headers: getSupabaseAuthHeaders,
+      body: () => requestBodyRef.current,
+    });
+    const localTransport = createLocalQwenChatTransport();
+    return {
+      sendMessages: (options) =>
+        localChatModeRef.current
+          ? localTransport.sendMessages(options)
+          : remoteTransport.sendMessages(options),
+      reconnectToStream: (options) =>
+        localChatModeRef.current
+          ? localTransport.reconnectToStream(options)
+          : remoteTransport.reconnectToStream(options),
+    };
+  }, []);
 
   const { messages, setMessages, sendMessage, status, error, regenerate, stop } = useChat({
     id: conversationId ?? "draft",
@@ -3361,6 +3376,7 @@ function ChatPage() {
                     value={mode}
                     onChange={(nextMode) => {
                       setMode(nextMode);
+                      setLocalChatMode(nextMode === "local");
                       emitDashboardEvent("ai");
                     }}
                   />
@@ -3408,14 +3424,42 @@ function ChatPage() {
                     <ShieldCheck className="h-3.5 w-3.5" />
                     Reality Check
                   </button>
-                  <ModelSelector
-                    value={selectedModelId}
-                    enabled={isAuthenticatedUser}
-                    onChange={(nextModelId) => {
-                      setModelId(nextModelId);
-                      emitDashboardEvent("ai");
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isLocalChatActive) {
+                        setLocalChatMode(false);
+                        if (mode === "local") setMode(DEFAULT_MODE);
+                      } else {
+                        setLocalChatMode(true);
+                      }
                     }}
-                  />
+                    aria-pressed={isLocalChatActive}
+                    title={
+                      isLocalChatActive
+                        ? "Use the remote chat service"
+                        : "Use the local Termux llama-server at 127.0.0.1:8080"
+                    }
+                    className={cn(
+                      "inline-flex h-9 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400",
+                      isLocalChatActive
+                        ? "border-cyan-300/50 bg-cyan-300/15 text-cyan-100"
+                        : "border-border/60 bg-background/40 text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <Cpu className="h-3.5 w-3.5" />
+                    {isLocalChatActive ? "Qwen3 local" : "Local"}
+                  </button>
+                  {!isLocalChatActive && (
+                    <ModelSelector
+                      value={selectedModelId}
+                      enabled={isAuthenticatedUser}
+                      onChange={(nextModelId) => {
+                        setModelId(nextModelId);
+                        emitDashboardEvent("ai");
+                      }}
+                    />
+                  )}
                   <ShareButton
                     userId={userId ?? ""}
                     conversationId={conversationId}

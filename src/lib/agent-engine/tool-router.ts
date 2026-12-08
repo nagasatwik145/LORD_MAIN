@@ -19,6 +19,7 @@ export class AgentToolRouter {
       request.toolId,
       request.input,
       context.signal,
+      request.stepId,
     );
   }
 
@@ -38,6 +39,7 @@ export class AgentToolRouter {
       toolId: request.toolId,
       rawInput: request.input,
       approved: request.approved,
+      stepId: request.stepId,
     });
   }
 }

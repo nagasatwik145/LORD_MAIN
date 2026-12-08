@@ -26,6 +26,7 @@ import {
 } from "@/lib/ai/web-sources";
 import { hasProEntitlement } from "@/lib/billing/entitlements.server";
 import { FREE_CHAT_MODEL_IDS, isFreeChatModel } from "@/lib/ai/chat-model-catalog";
+import { getAllServerChatModels } from "@/lib/ai/chat-model-catalog.server";
 import { readEnvApiKey } from "@/lib/env.server";
 import { canUseFastReply } from "@/lib/ai/fast-reply-access";
 import { isModelAvailable } from "@/lib/ai/model-availability";
@@ -198,10 +199,15 @@ export const Route = createFileRoute("/api/chat")({
               requestId,
             );
           }
+          const openrouterApiKey = readEnvApiKey("OPENROUTER_API_KEY");
+          const allServerModels = await getAllServerChatModels(openrouterApiKey);
+          const serverModelMap = new Map(allServerModels.map((m) => [m.id, m]));
+
           const requestedModelId = parsed.data.modelId;
           const requestedModel = requestedModelId
-            ? CHAT_MODEL_MAP.get(requestedModelId)
+            ? serverModelMap.get(requestedModelId)
             : undefined;
+
           if (
             requestedModelId &&
             (!requestedModel || !requestedModel.enabled || requestedModel.provider !== "openrouter")
@@ -213,7 +219,7 @@ export const Route = createFileRoute("/api/chat")({
               requestId,
             );
           }
-          if (requestedModelId && !isPro && !isFreeChatModel(requestedModelId)) {
+          if (requestedModelId && !isPro && requestedModel?.proOnly) {
             return apiErrorResponse(
               403,
               "PRO_REQUIRED",
@@ -221,7 +227,7 @@ export const Route = createFileRoute("/api/chat")({
               requestId,
             );
           }
-          if (!readEnvApiKey("OPENROUTER_API_KEY")) {
+          if (!openrouterApiKey) {
             return apiErrorResponse(
               503,
               "AI_NOT_CONFIGURED",
@@ -229,7 +235,7 @@ export const Route = createFileRoute("/api/chat")({
               requestId,
             );
           }
-          if (requestedModel && hasMultimodal && !requestedModel.capabilities.supportsVision) {
+          if (requestedModel && hasMultimodal && !requestedModel.supportsVision) {
             return apiErrorResponse(
               400,
               "INVALID_REQUEST",
@@ -239,15 +245,15 @@ export const Route = createFileRoute("/api/chat")({
           }
 
           const allowedModelIds = new Set(
-            [...CHAT_MODEL_MAP.values()]
+            allServerModels
               .filter(
                 (model) =>
                   model.enabled &&
                   model.provider === "openrouter" &&
-                  (isPro || isFreeChatModel(model.id)) &&
+                  (isPro || !model.proOnly) &&
                   (!hasMultimodal ||
-                    (model.capabilities.supportsVision &&
-                      model.limits.maxImagesPerRequest >= imageCount)),
+                    (model.supportsVision &&
+                      model.maxImagesPerRequest >= imageCount)),
               )
               .map((model) => model.id),
           );
@@ -267,19 +273,19 @@ export const Route = createFileRoute("/api/chat")({
                     const routedFreeCandidates = (freeRoute?.candidates ?? []).filter((modelId) =>
                       allowedModelIds.has(modelId),
                     );
+                    const fallbackFreeIds = allServerModels
+                      .filter((m) => !m.proOnly && m.enabled)
+                      .map((m) => m.id);
                     return routedFreeCandidates.length > 0
                       ? routedFreeCandidates
-                      : [...FREE_CHAT_MODEL_IDS].filter((modelId) => allowedModelIds.has(modelId));
+                      : fallbackFreeIds.filter((modelId) => allowedModelIds.has(modelId));
                   })();
 
           if (parsed.data.context?.fastReply) {
             rankedModelCandidates.sort((left, right) => {
               if (left === requestedModelId) return -1;
               if (right === requestedModelId) return 1;
-              return (
-                (CHAT_MODEL_MAP.get(left)?.latency.expectedMs ?? Number.MAX_SAFE_INTEGER) -
-                (CHAT_MODEL_MAP.get(right)?.latency.expectedMs ?? Number.MAX_SAFE_INTEGER)
-              );
+              return 0;
             });
           }
 
@@ -324,10 +330,10 @@ export const Route = createFileRoute("/api/chat")({
           const selectedCandidates = modelCandidates;
           const contextLimit = Math.min(
             ...selectedCandidates.map(
-              (modelId) => CHAT_MODEL_MAP.get(modelId)?.limits.maxContextTokens ?? 8192,
+              (modelId) => serverModelMap.get(modelId)?.maxContextTokens ?? 8192,
             ),
           );
-          const selectedModel = CHAT_MODEL_MAP.get(selectedCandidates[0]);
+          const selectedModel = serverModelMap.get(selectedCandidates[0]);
           const context = parsed.data.context;
           const wantsRealityCheck = context?.realityCheck === true;
           const shouldSearchWeb =
@@ -456,11 +462,11 @@ export const Route = createFileRoute("/api/chat")({
           });
 
           if (wantsCouncil) {
-            const modelIds = [...CHAT_MODEL_MAP.values()]
+            const modelIds = allServerModels
               .filter((model) => model.enabled && model.provider === "openrouter")
               .map((model) => model.id);
             const health = await getCouncilProviderHealth(
-              readEnvApiKey("OPENROUTER_API_KEY"),
+              openrouterApiKey,
               modelIds,
             );
             const availableIds = health.ok
@@ -468,16 +474,16 @@ export const Route = createFileRoute("/api/chat")({
               : [];
             const councilEligibleIds = hasMultimodal
               ? availableIds.filter((modelId) => {
-                  const model = CHAT_MODEL_MAP.get(modelId);
+                  const model = serverModelMap.get(modelId);
                   return Boolean(
-                    model?.capabilities.supportsVision &&
-                    model.limits.maxImagesPerRequest >= imageCount &&
-                    model.limits.maxContextTokens >= contextLimit,
+                    model?.supportsVision &&
+                    model.maxImagesPerRequest >= imageCount &&
+                    model.maxContextTokens >= contextLimit,
                   );
                 })
               : availableIds.filter(
                   (modelId) =>
-                    (CHAT_MODEL_MAP.get(modelId)?.limits.maxContextTokens ?? 0) >= contextLimit,
+                    (serverModelMap.get(modelId)?.maxContextTokens ?? 0) >= contextLimit,
                 );
             let councilModels = selectCouncilModels(
               councilEligibleIds,

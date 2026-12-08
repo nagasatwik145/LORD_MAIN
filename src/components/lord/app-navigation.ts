@@ -19,7 +19,7 @@ import {
   TerminalSquare,
 } from "lucide-react";
 
-/** Shared destinations used by the desktop dock and mobile navigation. */
+/** Full navigation available on the website. */
 export const APP_NAVIGATION = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard },
   { to: "/command-center", label: "Daily Briefing", icon: Bell },
@@ -41,10 +41,25 @@ export const APP_NAVIGATION = [
   { to: "/settings", label: "Settings", icon: Settings },
 ] as const;
 
-export const PRIMARY_NAVIGATION = APP_NAVIGATION.filter(({ to }) =>
+/** Exactly seven approved sections for Android navigation. */
+export const ANDROID_NAVIGATION = [
+  { to: "/", label: "Dashboard", icon: LayoutDashboard },
+  { to: "/chat", label: "Chat", icon: MessageSquare },
+  { to: "/memory", label: "Memory", icon: Brain },
+  { to: "/command-center", label: "Command Center", icon: Bell },
+  { to: "/study", label: "Study", icon: GraduationCap },
+  { to: "/calendar", label: "Calendar", icon: Calendar },
+  { to: "/tasks", label: "Tasks", icon: Target },
+] as const;
+
+const activeNavigation = typeof window !== "undefined" && (window as unknown as { Capacitor?: { isNativePlatform: () => boolean } }).Capacitor?.isNativePlatform()
+  ? ANDROID_NAVIGATION
+  : APP_NAVIGATION;
+
+export const PRIMARY_NAVIGATION = ANDROID_NAVIGATION.filter(({ to }) =>
   ["/", "/chat", "/study"].includes(to),
 );
 
-export const SECONDARY_NAVIGATION = APP_NAVIGATION.filter(
+export const SECONDARY_NAVIGATION = ANDROID_NAVIGATION.filter(
   (item) => !PRIMARY_NAVIGATION.some((primary) => primary.to === item.to),
 );

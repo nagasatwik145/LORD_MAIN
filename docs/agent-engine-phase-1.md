@@ -37,3 +37,5 @@ The transition table also defines `executing` and `completed` transitions for la
 ## Phase 2: Tool System
 
 The isolated tool-system design, approval requirements, security boundaries, and current limitations are documented in [Agent Engine Phase 2](agent-engine-phase-2.md). The system remains disconnected from LORD AI's user-facing runtimes.
+
+Dependency-aware task execution and its step lifecycle are documented in [Agent Engine Phase 3](agent-engine-phase-3.md).

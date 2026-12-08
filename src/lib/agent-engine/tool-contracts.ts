@@ -33,7 +33,11 @@ export interface AgentToolTaskStateProvider {
   /** Must read authoritative task state; callers must not supply a claimed status. */
   getTaskStatus(taskId: string): AgentTaskStatus | undefined | Promise<AgentTaskStatus | undefined>;
   /** Must apply the existing task lifecycle's approval transition and report whether it succeeded. */
-  resolveApproval(taskId: string, approved: boolean): boolean | Promise<boolean>;
+  resolveApproval(
+    taskId: string,
+    approved: boolean,
+    context?: { approvalId: string; stepId?: string },
+  ): boolean | Promise<boolean>;
 }
 
 import type { AgentTaskStatus } from "./types";
@@ -80,12 +84,18 @@ export interface AgentToolExecutionRecord {
   id: string;
   taskId: string;
   toolId: string;
+  stepId?: string;
   status: AgentToolExecutionStatus;
+  handlerState: "not_started" | "running" | "settled";
   createdAt: string;
   updatedAt: string;
   result: AgentJsonValue | null;
   error: AgentToolExecutionError | null;
 }
+
+export type AgentToolHandlerSettlementListener = (
+  record: AgentToolExecutionRecord,
+) => void | Promise<void>;
 
 export interface AgentToolExecutionError {
   code:
@@ -108,6 +118,7 @@ export interface AgentToolExecutionError {
 export type AgentToolRouteRequest = {
   toolId: string;
   input: AgentJsonObject;
+  stepId?: string;
 };
 
 export type AgentToolRouteResult =
@@ -118,6 +129,7 @@ export type AgentToolRouteResult =
       toolVersion: string;
       input: AgentJsonObject;
       authorizationId: string;
+      stepId?: string;
     }
   | {
       status: "approval_required";
@@ -125,6 +137,7 @@ export type AgentToolRouteResult =
       toolId: string;
       approvalId: string;
       reason: string;
+      stepId?: string;
     }
   | {
       status: "denied" | "not_found" | "disabled" | "invalid_input" | "task_not_active";

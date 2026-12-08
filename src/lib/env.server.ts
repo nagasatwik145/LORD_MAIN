@@ -120,7 +120,8 @@ export function getServerEnvironmentDiagnostics(): EnvKeySummary[] {
 
 export function parseEnvFile(contents: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const rawLine of contents.split(/\r?\n/)) {
+  const cleanContents = contents.replace(/^\uFEFF/, "");
+  for (const rawLine of cleanContents.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith("#")) continue;
     const withoutExport = line.startsWith("export ") ? line.slice(7).trim() : line;
