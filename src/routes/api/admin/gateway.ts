@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { MODEL_REGISTRY } from "@/lib/ai/models";
-import { checkImageHealth } from "@/lib/ai/image";
 import { requireSupabaseRequestAuth } from "@/integrations/supabase/auth-middleware";
 import { isGrowthAdmin } from "@/lib/analytics.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -16,7 +15,6 @@ export const Route = createFileRoute("/api/admin/gateway")({
           timestamp: Date.now(),
           providerConfiguration: [],
           providers: {},
-          imageProvider: await checkImageHealth(),
           registry: MODEL_REGISTRY,
         });
       },

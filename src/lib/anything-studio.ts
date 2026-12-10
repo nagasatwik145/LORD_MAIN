@@ -7,7 +7,6 @@ export const STUDIO_DELIVERABLES = [
   "source_code",
   "test_cases",
   "game",
-  "image",
   "launch_checklist",
   "user_documentation",
 ] as const;
@@ -86,14 +85,6 @@ export const STUDIO_DELIVERABLE_DEFINITIONS: Record<
     fileName: "game-spec.json",
     mimeType: "application/json",
     language: "json",
-    dependencies: [],
-  },
-  image: {
-    label: "Image asset",
-    description: "An image generated with the configured LORD image provider.",
-    fileName: "project-image.png",
-    mimeType: "image/png",
-    language: "image",
     dependencies: [],
   },
   launch_checklist: {
@@ -202,14 +193,6 @@ export function validateStudioArtifact(
         );
         break;
       }
-      case "image":
-        add(
-          "image-url",
-          /^https:\/\/\S+$/i.test(trimmed) ||
-            /^data:image\/(?:png|jpeg|webp);base64,/i.test(trimmed),
-          "Image deliverable points to an image asset.",
-        );
-        break;
     }
   }
 
@@ -217,7 +200,7 @@ export function validateStudioArtifact(
 }
 
 export function buildDeliverablePrompt(
-  kind: Exclude<StudioDeliverableType, "game" | "image">,
+  kind: Exclude<StudioDeliverableType, "game">,
   goal: string,
   spec: StudioSpec,
   dependencies: { kind: StudioDeliverableType; title: string; content: string }[],

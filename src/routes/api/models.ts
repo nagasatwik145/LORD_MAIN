@@ -5,6 +5,7 @@ import { isModelAvailable, getModelRuntimeStatus } from "@/lib/ai/model-availabi
 import { readEnvApiKey } from "@/lib/env.server";
 import { requireSupabaseRequestAuth } from "@/integrations/supabase/auth-middleware";
 import { hasProEntitlement } from "@/lib/billing/entitlements.server";
+import { OPENROUTER_CHAT_MODEL_OPTIONS } from "@/lib/ai/openrouter-models";
 
 function availabilityMessage(status: string): string {
   switch (status) {
@@ -102,7 +103,32 @@ export const Route = createFileRoute("/api/models")({
           };
         });
 
-        const models = [...liveCatalogItems, ...proCatalogItems];
+        const registeredIds = new Set(CHAT_REGISTRY.map((model) => model.id));
+        const selectableModelItems = OPENROUTER_CHAT_MODEL_OPTIONS.filter(
+          (model) =>
+            model.access === "pro" &&
+            !discoveredIds.has(model.id) &&
+            !registeredIds.has(model.id),
+        ).map((model) => {
+          const runtimeStatus = getModelRuntimeStatus(model.id);
+          const available = isModelAvailable(model.id);
+          return {
+            id: model.id,
+            label: model.label,
+            provider: "openrouter",
+            providerLabel: "OpenRouter",
+            vision: model.supportsVision,
+            reasoning: false,
+            coding: false,
+            proOnly: true,
+            capabilities: model.supportsVision ? "Vision" : "Text",
+            available,
+            providerStatus: runtimeStatus,
+            ...(!available ? { unavailableReason: availabilityMessage(runtimeStatus) } : {}),
+          };
+        });
+
+        const models = [...liveCatalogItems, ...proCatalogItems, ...selectableModelItems];
 
         return Response.json(
           {

@@ -9,7 +9,6 @@ import {
   Search,
   BookOpen,
   Eye,
-  Image as ImageIcon,
   MemoryStick,
   ChevronDown,
   SlidersHorizontal,
@@ -29,7 +28,6 @@ export interface PremiumAIControlsState {
     webSearch: boolean;
     knowledgeBase: boolean;
     vision: boolean;
-    imageGeneration: boolean;
   };
   advanced: {
     temperature: number;
@@ -260,15 +258,6 @@ export function PremiumAIControls({
                   description="Allow multimodal reasoning from provided images."
                   onChange={(next) =>
                     onChange({ ...value, toggles: { ...value.toggles, vision: next } })
-                  }
-                />
-                <ToggleRow
-                  checked={value.toggles.imageGeneration}
-                  icon={ImageIcon}
-                  label="Image Generation"
-                  description="Enable image synthesis directives."
-                  onChange={(next) =>
-                    onChange({ ...value, toggles: { ...value.toggles, imageGeneration: next } })
                   }
                 />
               </div>

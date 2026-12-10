@@ -99,18 +99,6 @@ console.info(
   }),
 );
 
-// Image pipeline startup check: verify Cloudflare credentials and per-model
-// availability, and print a health report. Runs async so it never blocks boot;
-// failures are logged but never crash the server.
-void import("./lib/ai/image/image-health")
-  .then(({ ensureImageHealth }) => ensureImageHealth())
-  .catch((error) => {
-    console.error(
-      "[image-startup] Cloudflare image health check failed to run:",
-      error instanceof Error ? error.message : String(error),
-    );
-  });
-
 async function getServerEntry(): Promise<ServerEntry> {
   if (!serverEntryPromise) {
     serverEntryPromise = import("@tanstack/react-start/server-entry").then(

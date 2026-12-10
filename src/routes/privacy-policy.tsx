@@ -186,8 +186,8 @@ export function PrivacyPolicyPage() {
           <PolicySection id="providers" title="5. AI and service providers">
             <p>
               Depending on server configuration and the feature or model selected, user inputs and
-              uploaded content may be sent to OpenRouter, OpenAI, Google Gemini, Cloudflare Workers
-              AI, and Tavily for model inference, image generation, embeddings, web search, or
+              uploaded content may be sent to OpenRouter, OpenAI, Google Gemini, and Tavily for
+              model inference, embeddings, web search, or
               related processing. OpenRouter may in turn route a request to the model provider
               selected by the application. LORD AI also relies on Supabase for account, database,
               realtime, and storage services; Google for Google Sign-In; Vercel or another

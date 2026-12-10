@@ -14,7 +14,6 @@ const environment: HealthCenterEnvironment = {
   openRouterKey: undefined,
   openAiKey: undefined,
   geminiKey: undefined,
-  additionalAiProviderConfigured: false,
   tavilyKey: undefined,
   gameProviderConfigured: false,
   proEnabled: false,

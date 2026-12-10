@@ -17,7 +17,7 @@ export const ChatRequestSchema = z.object({
     .min(1)
     .max(100),
   mode: z.enum(MODE_ENUM).optional(),
-  modelId: z.string().min(1).optional(),
+  modelId: z.string().trim().min(1).max(200).optional(),
   context: z
     .object({
       page: z.string().max(200).optional(),

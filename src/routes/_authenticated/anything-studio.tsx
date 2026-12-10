@@ -55,7 +55,7 @@ const VersionSchema = z.object({
 const ArtifactSchema = z.object({
   id: z.string(),
   project_id: z.string(),
-  kind: z.enum(STUDIO_DELIVERABLES),
+  kind: z.union([z.enum(STUDIO_DELIVERABLES), z.literal("image")]),
   title: z.string(),
   file_name: z.string(),
   mime_type: z.string(),
@@ -153,7 +153,7 @@ async function downloadArtifact(artifact: StudioArtifact, projectGoal: string) {
   }
   if (artifact.kind === "image") {
     const response = await fetch(artifact.content);
-    if (!response.ok) throw new Error("Could not download this image asset.");
+    if (!response.ok) throw new Error("Could not download this saved image asset.");
     const blob = await response.blob();
     const extension = blob.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
     saveBlob(artifact.file_name.replace(/\.[^.]+$/, `.${extension}`), blob);
@@ -472,8 +472,8 @@ function AnythingStudioPage() {
                   })}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Image generation requires the configured image provider. Game exports use the
-                  compatible LORD game engine; no APK or deployment is produced.
+                  Game exports use the compatible LORD game engine; no APK or deployment is
+                  produced.
                 </p>
               </div>
               <Button

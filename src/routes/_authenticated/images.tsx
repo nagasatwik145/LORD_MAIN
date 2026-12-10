@@ -1,13 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { Download, Copy, Heart, Trash2, RefreshCw, Pencil, Search, ZoomIn, X } from "lucide-react";
+import { Download, Copy, Heart, Trash2, Search, ZoomIn, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AppShell } from "@/components/lord/AppShell";
 import { Input } from "@/components/ui/input";
-import ImageGenerator from "@/components/lord/ImageGenerator";
 import { ImageService, type ImageRecord } from "@/services/image/service";
-import { getErrorMessage } from "@/lib/error-message";
 
 export const Route = createFileRoute("/_authenticated/images")({
   component: ImagesPage,
@@ -19,7 +17,6 @@ function ImagesPage() {
   const [search, setSearch] = useState("");
   const [model, setModel] = useState("all");
   const [fullscreen, setFullscreen] = useState<ImageRecord | null>(null);
-  const [editTarget, setEditTarget] = useState<{ url: string; prompt: string } | null>(null);
 
   const {
     data = [],
@@ -56,35 +53,15 @@ function ImagesPage() {
     }
   };
 
-  const regenerate = async (record: ImageRecord) => {
-    try {
-      await ImageService.regenerateImage(record.id, {
-        conversationId: record.conversation_id ?? null,
-        projectId: record.project_id ?? null,
-      });
-      qc.invalidateQueries({ queryKey: ["generated-images"] });
-      toast.success("Regenerating…");
-    } catch (e) {
-      toast.error(getErrorMessage(e));
-    }
-  };
-
   return (
     <AppShell>
       <main className="mx-auto max-w-7xl px-5 py-8">
         <div className="mb-6">
-          <h1 className="text-3xl font-bold text-white">Image Generation</h1>
+          <h1 className="text-3xl font-bold text-white">Image Gallery</h1>
           <p className="text-sm text-muted-foreground">
-            Generate, edit, and manage images with the configured provider. Cloudflare, OpenRouter,
-            and Puter are supported through a single interface.
+            Browse and manage images saved from previous conversations.
           </p>
         </div>
-
-        <ImageGenerator
-          key={editTarget ? `edit-${editTarget.url.slice(-12)}` : "new"}
-          variant="page"
-          initialPrompt={editTarget?.prompt ?? ""}
-        />
 
         <div className="mb-6 mt-10 flex flex-wrap items-center gap-3">
           <div className="relative max-w-sm flex-1">
@@ -102,7 +79,6 @@ function ImagesPage() {
             className="rounded-md border bg-background px-3 py-2 text-sm"
           >
             <option value="all">All models</option>
-            <option value="@cf/black-forest-labs/flux-2-klein-9b">Cloudflare FLUX Klein</option>
             {Array.from(new Set((data as ImageRecord[]).map((d) => d.model))).map((m) => (
               <option key={m} value={m}>
                 {m}
@@ -142,8 +118,7 @@ function ImagesPage() {
                 <div className="space-y-2 p-3">
                   <p className="line-clamp-2 text-sm">{image.prompt}</p>
                   <p className="text-xs text-muted-foreground">
-                    {image.provider} · {image.model} · {image.aspect_ratio ?? "—"} ·{" "}
-                    {new Date(image.created_at).toLocaleString()}
+                    {image.aspect_ratio ?? "—"} · {new Date(image.created_at).toLocaleString()}
                   </p>
                   <div className="flex flex-wrap gap-1">
                     <IconBtn
@@ -163,18 +138,6 @@ function ImagesPage() {
                       }
                     >
                       <Copy className="h-4 w-4" />
-                    </IconBtn>
-                    <IconBtn label="Regenerate" onClick={() => regenerate(image)}>
-                      <RefreshCw className="h-4 w-4" />
-                    </IconBtn>
-                    <IconBtn
-                      label="Edit"
-                      onClick={() => {
-                        setEditTarget({ url: image.image_url, prompt: image.prompt });
-                        window.scrollTo({ top: 0, behavior: "smooth" });
-                      }}
-                    >
-                      <Pencil className="h-4 w-4" />
                     </IconBtn>
                     <IconBtn
                       label={image.is_favorite ? "Unfavorite" : "Favorite"}

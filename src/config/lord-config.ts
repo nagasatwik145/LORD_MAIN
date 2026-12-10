@@ -6,14 +6,13 @@ import { z } from "zod";
 
 export const PROVIDER_NAMES = Object.freeze([
   "openrouter",
-  "cloudflare",
   "gemini",
   "openai",
 ] as const);
 
 export type ProviderName = (typeof PROVIDER_NAMES)[number];
 
-export type ModelType = "chat" | "image";
+export type ModelType = "chat";
 
 export const LORD_MODES = Object.freeze([
   "fast",
@@ -74,8 +73,6 @@ export interface FeatureFlags {
   readonly artifacts: boolean;
   readonly ocr: boolean;
   readonly citations: boolean;
-  readonly imageGeneration: boolean;
-  readonly imageEditing: boolean;
   readonly plugins: boolean;
   readonly webSearch: boolean;
   readonly futureExperimental: boolean;
@@ -88,7 +85,6 @@ export const TOOL_IDS = Object.freeze([
   "calculator",
   "files",
   "vision",
-  "image",
   "ocr",
   "code",
   "study",
@@ -184,22 +180,6 @@ export interface ChatModelCapabilities {
   maxOutputTokens: number;
 }
 
-export interface ImageModelCapabilities {
-  supportsGeneration: boolean;
-  supportsEditing: boolean;
-  supportsVariation: boolean;
-  supportsTransparentBackground: boolean;
-  supportsStreaming: boolean;
-  supportsNegativePrompt: boolean;
-  supportsAspectRatio: boolean;
-  supportsSeed: boolean;
-  supportsQuality: boolean;
-  supportsResolution: boolean;
-  supportsUpscaling: boolean;
-  maxImagesPerRequest: number;
-  maxImages: number;
-}
-
 export interface ChatModelLimits {
   maxContextTokens: number;
   maxOutputTokens: number;
@@ -207,17 +187,9 @@ export interface ChatModelLimits {
   maxImages: number;
 }
 
-export interface ImageModelLimits {
-  maxWidth: number;
-  maxHeight: number;
-  maxImagesPerRequest: number;
-  maxImages: number;
-}
-
 export interface ModelPricing {
   inputPer1MTokens: number;
   outputPer1MTokens: number;
-  estimatedPricePerImage?: number;
   currency: "USD";
 }
 
@@ -253,25 +225,7 @@ export interface ChatModelEntry {
   metadata: ModelMetadata;
 }
 
-export interface ImageModelEntry {
-  id: string;
-  provider: ProviderName;
-  type: "image";
-  label: string;
-  description: string;
-  enabled: boolean;
-  supports: readonly ModelType[];
-  capabilities: ImageModelCapabilities;
-  limits: ImageModelLimits;
-  pricing: ModelPricing;
-  scores: CapabilityScores;
-  priority: number;
-  health: ProviderHealthState;
-  latency: ModelLatencyConfig;
-  metadata: ModelMetadata;
-}
-
-export type AIModel = ChatModelEntry | ImageModelEntry;
+export type AIModel = ChatModelEntry;
 type ModelDefinition<T extends AIModel = AIModel> = T extends AIModel
   ? Omit<T, "scores" | "priority" | "health" | "latency">
   : never;
@@ -285,29 +239,12 @@ export interface ProviderConfig extends Readonly<Record<ProviderName, ProviderCo
   readonly [provider: string]: ProviderConfigEntry;
 }
 
-// Legacy shape preserved for downstream consumers.
-export interface ImageModelDefinition {
-  id: string;
-  provider: ProviderName;
-  supports: readonly ["image"];
-  label: string;
-  description: string;
-  badges: readonly string[];
-  maxWidth: number;
-  maxHeight: number;
-  estimatedPrice: number;
-  capabilities: ImageModelCapabilities;
-}
-
 export interface ModelRegistryEntry {
   id: string;
   label: string;
   provider: string;
   description?: string;
   supports: readonly ModelType[];
-  maxResolution?: { width: number; height: number };
-  estimatedPrice?: number;
-  badges?: readonly string[];
 }
 
 // ===========================================================================
@@ -319,7 +256,7 @@ export const LORD_IDENTITY: LordIdentityConfig = freezeConfiguration({
   fullName: "LORD Intelligent Operating Layer",
   version: "1.0.0",
   description: "The intelligent operating layer and personal AI for the LordAI application.",
-  creator: "LordAI28 project maintainers",
+  creator: "Karnala Naga Satwik",
   personality: Object.freeze({
     confidence: 80,
     humor: 30,
@@ -345,7 +282,6 @@ export interface ProviderRegistryEntry {
 export const PROVIDER_REGISTRY: Readonly<Record<ProviderName, ProviderRegistryEntry>> =
   freezeConfiguration({
     openrouter: { label: "OpenRouter", apiKeyEnv: "OPENROUTER_API_KEY", enabled: true },
-    cloudflare: { label: "Cloudflare", apiKeyEnv: "CLOUDFLARE_API_TOKEN", enabled: true },
     gemini: { label: "Google", apiKeyEnv: "GEMINI_API_KEY", enabled: true },
     openai: { label: "OpenAI", apiKeyEnv: "OPENAI_API_KEY", enabled: true },
   });
@@ -362,22 +298,6 @@ const STANDARD_CHAT_CAPABILITIES: ChatModelCapabilities = {
   supportsSystemPrompt: true,
   maxContextTokens: 8192,
   maxOutputTokens: 2048,
-};
-
-const STANDARD_IMAGE_CAPABILITIES: ImageModelCapabilities = {
-  supportsGeneration: true,
-  supportsEditing: true,
-  supportsVariation: true,
-  supportsTransparentBackground: false,
-  supportsStreaming: false,
-  supportsNegativePrompt: false,
-  supportsAspectRatio: true,
-  supportsSeed: false,
-  supportsQuality: false,
-  supportsResolution: true,
-  supportsUpscaling: false,
-  maxImagesPerRequest: 1,
-  maxImages: 4,
 };
 
 function defineInactivePricedChatModel(
@@ -701,122 +621,6 @@ const MODEL_REGISTRY_DEFINITIONS: readonly ModelDefinition[] = Object.freeze([
   defineInactivePricedChatModel("openai/gpt-4o-mini", "GPT-4o Mini", "openai", 53, 0.15, 0.6),
   defineInactivePricedChatModel("openai/gpt-4o", "GPT-4o", "openai", 54, 2.5, 10),
 
-  // Cloudflare Workers AI — free image models
-  {
-    id: "@cf/black-forest-labs/flux-1-schnell",
-    provider: "cloudflare",
-    type: "image",
-    label: "FLUX Schnell",
-    description: "Ultra-fast image generation.",
-    enabled: true,
-    supports: ["image"],
-    capabilities: {
-      ...STANDARD_IMAGE_CAPABILITIES,
-      supportsSeed: true,
-      supportsResolution: false,
-    },
-    limits: { maxWidth: 2048, maxHeight: 2048, maxImagesPerRequest: 1, maxImages: 4 },
-    pricing: {
-      inputPer1MTokens: 0,
-      outputPer1MTokens: 0,
-      estimatedPricePerImage: 0.01,
-      currency: "USD",
-    },
-    metadata: {
-      badges: ["Cloudflare", "Fast"],
-      tags: ["image"],
-      priority: 1,
-      enabled: true,
-      addedAt: "2025-01-01",
-    },
-  },
-  {
-    id: "@cf/google/nano-banana-2-lite",
-    provider: "cloudflare",
-    type: "image",
-    label: "Banana Lite",
-    description: "Higher quality Gemini image generation.",
-    enabled: true,
-    supports: ["image"],
-    capabilities: {
-      ...STANDARD_IMAGE_CAPABILITIES,
-      supportsSeed: true,
-      supportsResolution: false,
-    },
-    limits: { maxWidth: 2048, maxHeight: 2048, maxImagesPerRequest: 1, maxImages: 4 },
-    pricing: {
-      inputPer1MTokens: 0,
-      outputPer1MTokens: 0,
-      estimatedPricePerImage: 0.03,
-      currency: "USD",
-    },
-    metadata: {
-      badges: ["Cloudflare", "Quality"],
-      tags: ["image"],
-      priority: 2,
-      enabled: true,
-      addedAt: "2025-01-01",
-    },
-  },
-  {
-    id: "@cf/black-forest-labs/flux-1-kontext-max",
-    provider: "cloudflare",
-    type: "image",
-    label: "FLUX Kontext",
-    description: "Context-aware image generation and editing.",
-    enabled: true,
-    supports: ["image"],
-    capabilities: {
-      ...STANDARD_IMAGE_CAPABILITIES,
-      supportsEditing: true,
-      supportsSeed: true,
-      supportsResolution: false,
-    },
-    limits: { maxWidth: 2048, maxHeight: 2048, maxImagesPerRequest: 1, maxImages: 4 },
-    pricing: {
-      inputPer1MTokens: 0,
-      outputPer1MTokens: 0,
-      estimatedPricePerImage: 0.04,
-      currency: "USD",
-    },
-    metadata: {
-      badges: ["Cloudflare", "Editing"],
-      tags: ["image", "editing"],
-      priority: 3,
-      enabled: true,
-      addedAt: "2025-01-01",
-    },
-  },
-  {
-    id: "@cf/xai/grok-imagine-image-2.0",
-    provider: "cloudflare",
-    type: "image",
-    label: "Grok Imagine Image",
-    description: "Premium Cloudflare image model.",
-    enabled: true,
-    supports: ["image"],
-    capabilities: {
-      ...STANDARD_IMAGE_CAPABILITIES,
-      supportsEditing: true,
-      supportsSeed: true,
-      supportsResolution: false,
-      supportsTransparentBackground: true,
-    },
-    limits: { maxWidth: 4096, maxHeight: 4096, maxImagesPerRequest: 1, maxImages: 4 },
-    pricing: {
-      inputPer1MTokens: 0,
-      outputPer1MTokens: 0,
-      estimatedPricePerImage: 0.08,
-      currency: "USD",
-    },
-    metadata: {
-      badges: ["Cloudflare", "Premium"],
-      tags: ["image"],
-      priority: 4,
-      enabled: true,
-      addedAt: "2025-01-01",
-    },
-  },
 ]);
 
 // ===========================================================================
@@ -824,26 +628,20 @@ const MODEL_REGISTRY_DEFINITIONS: readonly ModelDefinition[] = Object.freeze([
 // ===========================================================================
 
 function buildCapabilityScores(model: ModelDefinition): CapabilityScores {
-  const isImage = model.type === "image";
   const isCoding = model.metadata.tags.includes("coding");
-  const contextTokens = model.type === "chat" ? model.limits.maxContextTokens : 0;
-  const latencyScore = model.metadata.tags.includes("fast") ? 90 : isImage ? 65 : 70;
+  const contextTokens = model.limits.maxContextTokens;
+  const latencyScore = model.metadata.tags.includes("fast") ? 90 : 70;
   return Object.freeze({
-    reasoningScore: isImage ? 30 : 70,
-    codingScore: isCoding ? 92 : isImage ? 15 : 65,
-    visionScore:
-      model.type === "chat" && model.capabilities.supportsVision ? 95 : isImage ? 30 : 20,
+    reasoningScore: 70,
+    codingScore: isCoding ? 92 : 65,
+    visionScore: model.capabilities.supportsVision ? 95 : 20,
     speedScore: latencyScore,
-    qualityScore: isImage ? 82 : 72,
+    qualityScore: 72,
     costScore:
-      model.pricing.estimatedPricePerImage !== undefined
-        ? Math.max(0, Math.min(100, 100 - Math.round(model.pricing.estimatedPricePerImage * 1000)))
-        : model.pricing.inputPer1MTokens === 0 && model.pricing.outputPer1MTokens === 0
-          ? 100
-          : 50,
-    creativityScore: isImage ? 88 : 68,
-    mathScore: isImage ? 20 : 65,
-    instructionFollowingScore: isImage ? 60 : 78,
+      model.pricing.inputPer1MTokens === 0 && model.pricing.outputPer1MTokens === 0 ? 100 : 50,
+    creativityScore: 68,
+    mathScore: 65,
+    instructionFollowingScore: 78,
     longContextScore: Math.max(0, Math.min(100, Math.round((contextTokens / 128_000) * 100))),
   });
 }
@@ -888,8 +686,6 @@ export const FEATURE_FLAGS: FeatureFlags = freezeConfiguration({
   artifacts: true,
   ocr: false,
   citations: false,
-  imageGeneration: true,
-  imageEditing: true,
   plugins: false,
   webSearch: false,
   futureExperimental: false,
@@ -947,14 +743,6 @@ export const TOOL_REGISTRY: readonly ToolConfigEntry[] = freezeConfiguration([
     priority: 30,
     requiresNetwork: true,
     description: "Analyze images when a configured vision model is available.",
-  },
-  {
-    id: "image",
-    label: "Image",
-    enabled: true,
-    priority: 30,
-    requiresNetwork: true,
-    description: "Generate or edit images with a configured image provider.",
   },
   {
     id: "ocr",
@@ -1103,7 +891,6 @@ const INITIAL_PROVIDER_HEALTH: ProviderHealthState = Object.freeze({
 export const HEALTH_CONFIGURATION: Readonly<Record<ProviderName, ProviderHealthState>> =
   freezeConfiguration({
     openrouter: INITIAL_PROVIDER_HEALTH,
-    cloudflare: INITIAL_PROVIDER_HEALTH,
     gemini: INITIAL_PROVIDER_HEALTH,
     openai: INITIAL_PROVIDER_HEALTH,
   });
@@ -1173,9 +960,7 @@ export type TaskType =
   | "summarization"
   | "long-context"
   | "planning"
-  | "learning"
-  | "image-generation"
-  | "image-editing";
+  | "learning";
 
 export interface RoutingWeights {
   readonly reasoningWeight: number;
@@ -1273,8 +1058,6 @@ const TASK_KEYWORDS: Readonly<Record<TaskType, readonly string[]>> = Object.free
   ],
   planning: ["plan", "roadmap", "strategy", "launch", "milestone", "schedule"],
   learning: ["learn", "teach", "explain", "concept", "tutorial", "understand"],
-  "image-generation": ["image", "generate", "photo", "art", "poster", "illustration", "render"],
-  "image-editing": ["edit image", "retouch", "crop", "background", "remove object", "photo edit"],
 });
 
 const TASK_PRIORITY: readonly TaskType[] = Object.freeze([
@@ -1288,8 +1071,6 @@ const TASK_PRIORITY: readonly TaskType[] = Object.freeze([
   "summarization",
   "long-context",
   "creative",
-  "image-generation",
-  "image-editing",
   "general",
 ]);
 
@@ -1315,15 +1096,6 @@ export function classifyTask(input: string): TaskType {
     }
     if (taskType === "creative" && /(story|poem|write|narrative|brainstorm)/.test(text)) {
       score += 3;
-    }
-    if (taskType === "image-generation" && /(generate|create.*image|image.*generate)/.test(text)) {
-      score += 4;
-    }
-    if (
-      taskType === "image-editing" &&
-      /(edit.*image|retouch|remove.*background|crop)/.test(text)
-    ) {
-      score += 4;
     }
     if (score > bestScore) {
       bestScore = score;
@@ -1360,16 +1132,6 @@ function normalizeHealthScore(model: { health: ProviderHealthState }): number {
 const _PROVIDER_RUNTIME_HEALTH: Readonly<Record<ProviderName, ProviderRuntimeHealth>> =
   freezeConfiguration({
     openrouter: {
-      providerHealth: "unknown",
-      successRate: 0,
-      failureRate: 0,
-      timeouts: 0,
-      averageLatency: 0,
-      lastSuccess: null,
-      lastFailure: null,
-      consecutiveFailures: 0,
-    },
-    cloudflare: {
       providerHealth: "unknown",
       successRate: 0,
       failureRate: 0,
@@ -1676,7 +1438,6 @@ const ProviderHealthSchema = z.object({
 const PricingSchema = z.object({
   inputPer1MTokens: z.number().finite().nonnegative(),
   outputPer1MTokens: z.number().finite().nonnegative(),
-  estimatedPricePerImage: z.number().finite().nonnegative().optional(),
   currency: z.literal("USD"),
 });
 const ChatCapabilitiesSchema = z.object({
@@ -1687,21 +1448,6 @@ const ChatCapabilitiesSchema = z.object({
   supportsSystemPrompt: z.boolean(),
   maxContextTokens: z.number().int().positive(),
   maxOutputTokens: z.number().int().positive(),
-});
-const ImageCapabilitiesSchema = z.object({
-  supportsGeneration: z.boolean(),
-  supportsEditing: z.boolean(),
-  supportsVariation: z.boolean(),
-  supportsTransparentBackground: z.boolean(),
-  supportsStreaming: z.boolean(),
-  supportsNegativePrompt: z.boolean(),
-  supportsAspectRatio: z.boolean(),
-  supportsSeed: z.boolean(),
-  supportsQuality: z.boolean(),
-  supportsResolution: z.boolean(),
-  supportsUpscaling: z.boolean(),
-  maxImagesPerRequest: z.number().int().positive(),
-  maxImages: z.number().int().positive(),
 });
 const ProviderEntrySchema = z.object({
   label: z.string().min(1),
@@ -1722,19 +1468,13 @@ const ChatLimitsSchema = z.object({
   maxImagesPerRequest: z.number().int().nonnegative(),
   maxImages: z.number().int().nonnegative(),
 });
-const ImageLimitsSchema = z.object({
-  maxWidth: z.number().int().positive(),
-  maxHeight: z.number().int().positive(),
-  maxImagesPerRequest: z.number().int().positive(),
-  maxImages: z.number().int().positive(),
-});
 const CommonModelSchema = z.object({
   id: z.string().min(1),
   provider: ProviderNameSchema,
   label: z.string().min(1),
   description: z.string().min(1),
   enabled: z.boolean(),
-  supports: z.array(z.enum(["chat", "image"])).min(1),
+  supports: z.array(z.literal("chat")).min(1),
   scores: CapabilityScoresSchema,
   priority: z.number().finite().nonnegative(),
   health: ProviderHealthSchema,
@@ -1745,18 +1485,11 @@ const CommonModelSchema = z.object({
   pricing: PricingSchema,
   metadata: ModelMetadataSchema,
 });
-const ModelEntrySchema = z.discriminatedUnion("type", [
-  CommonModelSchema.extend({
-    type: z.literal("chat"),
-    capabilities: ChatCapabilitiesSchema,
-    limits: ChatLimitsSchema,
-  }),
-  CommonModelSchema.extend({
-    type: z.literal("image"),
-    capabilities: ImageCapabilitiesSchema,
-    limits: ImageLimitsSchema,
-  }),
-]);
+const ModelEntrySchema = CommonModelSchema.extend({
+  type: z.literal("chat"),
+  capabilities: ChatCapabilitiesSchema,
+  limits: ChatLimitsSchema,
+});
 
 function collectSchemaErrors<T>(
   schema: z.ZodType<T>,
@@ -1820,19 +1553,12 @@ function validateRegistry(): RegistryValidationError[] {
       ...collectSchemaErrors(ProviderNameSchema, model.provider, "invalid_provider", model.id),
       ...collectSchemaErrors(ModelEntrySchema, model, "invalid_configuration", model.id),
       ...collectSchemaErrors(CapabilityScoresSchema, model.scores, "invalid_score", model.id),
-      ...(model.type === "chat"
-        ? collectSchemaErrors(
-            ChatCapabilitiesSchema,
-            model.capabilities,
-            "invalid_capability",
-            model.id,
-          )
-        : collectSchemaErrors(
-            ImageCapabilitiesSchema,
-            model.capabilities,
-            "invalid_capability",
-            model.id,
-          )),
+      ...collectSchemaErrors(
+        ChatCapabilitiesSchema,
+        model.capabilities,
+        "invalid_capability",
+        model.id,
+      ),
       ...collectSchemaErrors(PricingSchema, model.pricing, "invalid_pricing", model.id),
       ...collectSchemaErrors(ProviderHealthSchema, model.health, "invalid_configuration", model.id),
     );
@@ -1855,34 +1581,6 @@ function validateRegistry(): RegistryValidationError[] {
         modelId: model.id,
         detail: "latency must be positive and maximumMs must be >= expectedMs",
       });
-    }
-
-    if (model.type === "image") {
-      const caps = model.capabilities as ImageModelCapabilities;
-      if (typeof caps.maxImagesPerRequest !== "number" || caps.maxImagesPerRequest < 1) {
-        errors.push({
-          type: "invalid_image_capability",
-          modelId: model.id,
-          detail: "maxImagesPerRequest must be >= 1",
-        });
-      }
-      if (typeof caps.maxImages !== "number" || caps.maxImages < 1) {
-        errors.push({
-          type: "invalid_image_capability",
-          modelId: model.id,
-          detail: "maxImages must be >= 1",
-        });
-      }
-      if (typeof model.limits.maxWidth !== "number" || model.limits.maxWidth < 1) {
-        errors.push({ type: "invalid_limits", modelId: model.id, detail: "maxWidth must be >= 1" });
-      }
-      if (typeof model.limits.maxHeight !== "number" || model.limits.maxHeight < 1) {
-        errors.push({
-          type: "invalid_limits",
-          modelId: model.id,
-          detail: "maxHeight must be >= 1",
-        });
-      }
     }
 
     if (typeof model.pricing.inputPer1MTokens !== "number" || model.pricing.inputPer1MTokens < 0) {
@@ -1922,7 +1620,6 @@ function validateRegistry(): RegistryValidationError[] {
     ...collectSchemaErrors(
       z.object({
         openrouter: ProviderEntrySchema,
-        cloudflare: ProviderEntrySchema,
         gemini: ProviderEntrySchema,
         openai: ProviderEntrySchema,
       }),
@@ -1967,8 +1664,6 @@ function validateRegistry(): RegistryValidationError[] {
         artifacts: z.boolean(),
         ocr: z.boolean(),
         citations: z.boolean(),
-        imageGeneration: z.boolean(),
-        imageEditing: z.boolean(),
         plugins: z.boolean(),
         webSearch: z.boolean(),
         futureExperimental: z.boolean(),
@@ -2025,7 +1720,6 @@ function validateRegistry(): RegistryValidationError[] {
     ...collectSchemaErrors(
       z.object({
         openrouter: ProviderHealthSchema,
-        cloudflare: ProviderHealthSchema,
         gemini: ProviderHealthSchema,
         openai: ProviderHealthSchema,
       }),
@@ -2140,7 +1834,6 @@ assertValidRegistry();
 function buildProviderConfig(): ProviderConfig {
   const modelsByProvider: Record<ProviderName, string[]> = {
     openrouter: [],
-    cloudflare: [],
     gemini: [],
     openai: [],
   };
@@ -2161,22 +1854,12 @@ function buildChatRegistry(): readonly ChatModelEntry[] {
   return MODEL_REGISTRY.filter((m): m is ChatModelEntry => m.type === "chat" && m.enabled);
 }
 
-function buildImageRegistry(): readonly ImageModelEntry[] {
-  return MODEL_REGISTRY.filter((m): m is ImageModelEntry => m.type === "image" && m.enabled);
-}
-
 function buildCapabilities() {
   const chatCapabilities = new Map<string, ChatModelCapabilities>();
-  const imageCapabilities = new Map<string, ImageModelCapabilities>();
   for (const model of MODEL_REGISTRY) {
-    if (!model.enabled) continue;
-    if (model.type === "chat") {
-      chatCapabilities.set(model.id, model.capabilities);
-    } else {
-      imageCapabilities.set(model.id, model.capabilities);
-    }
+    if (model.enabled) chatCapabilities.set(model.id, model.capabilities);
   }
-  return { chatCapabilities, imageCapabilities };
+  return { chatCapabilities };
 }
 
 function buildPricing(): ReadonlyMap<string, ModelPricing> {
@@ -2190,10 +1873,8 @@ function buildPricing(): ReadonlyMap<string, ModelPricing> {
 function buildLookupMaps() {
   const modelById = new Map<string, AIModel>();
   const chatModelMap = new Map<string, ChatModelEntry>();
-  const imageModelMap = new Map<string, ImageModelEntry>();
   const modelIdByProvider: Record<ProviderName, readonly string[]> = {
     openrouter: [],
-    cloudflare: [],
     gemini: [],
     openai: [],
   };
@@ -2201,18 +1882,13 @@ function buildLookupMaps() {
   for (const model of MODEL_REGISTRY) {
     modelById.set(model.id, model);
     modelIdByProvider[model.provider] = [...modelIdByProvider[model.provider], model.id];
-    if (model.type === "chat" && model.enabled) {
-      chatModelMap.set(model.id, model);
-    } else if (model.type === "image" && model.enabled) {
-      imageModelMap.set(model.id, model);
-    }
+    if (model.enabled) chatModelMap.set(model.id, model);
   }
 
   return {
     modelById,
     modelIdByProvider,
     chatModelMap,
-    imageModelMap,
   };
 }
 
@@ -2249,12 +1925,6 @@ function buildHealthConfiguration() {
       models: [],
       ...HEALTH_CONFIGURATION.openrouter,
     },
-    cloudflare: {
-      label: PROVIDER_REGISTRY.cloudflare.label,
-      apiKeyEnv: PROVIDER_REGISTRY.cloudflare.apiKeyEnv,
-      models: [],
-      ...HEALTH_CONFIGURATION.cloudflare,
-    },
     gemini: {
       label: PROVIDER_REGISTRY.gemini.label,
       apiKeyEnv: PROVIDER_REGISTRY.gemini.apiKeyEnv,
@@ -2283,8 +1953,6 @@ export const PROVIDER_CONFIG: ProviderConfig = Object.freeze(buildProviderConfig
 
 export const CHAT_REGISTRY: readonly ChatModelEntry[] = Object.freeze(buildChatRegistry());
 
-export const IMAGE_REGISTRY: readonly ImageModelEntry[] = Object.freeze(buildImageRegistry());
-
 export const PRICING_MAP: ReadonlyMap<string, ModelPricing> = Object.freeze(buildPricing());
 
 export const DASHBOARD_MODELS: ReadonlyArray<{
@@ -2301,9 +1969,6 @@ const _CAPABILITIES = buildCapabilities();
 export const CHAT_CAPABILITIES_MAP: ReadonlyMap<string, ChatModelCapabilities> = Object.freeze(
   _CAPABILITIES.chatCapabilities,
 );
-export const IMAGE_CAPABILITIES_MAP: ReadonlyMap<string, ImageModelCapabilities> = Object.freeze(
-  _CAPABILITIES.imageCapabilities,
-);
 
 const _LOOKUP = buildLookupMaps();
 export const MODEL_MAP: ReadonlyMap<string, AIModel> = Object.freeze(_LOOKUP.modelById);
@@ -2312,9 +1977,6 @@ export const PROVIDER_MAP: Readonly<Record<ProviderName, readonly string[]>> = O
 );
 export const CHAT_MODEL_MAP: ReadonlyMap<string, ChatModelEntry> = Object.freeze(
   _LOOKUP.chatModelMap,
-);
-export const IMAGE_MODEL_MAP: ReadonlyMap<string, ImageModelEntry> = Object.freeze(
-  _LOOKUP.imageModelMap,
 );
 
 // ===========================================================================
@@ -2453,7 +2115,7 @@ export function buildCandidates(mode: LordMode, explicitModelId?: string): strin
 }
 
 // ===========================================================================
-// Model and image registry helpers
+// Model registry helpers
 // ===========================================================================
 
 function formatModelLabel(modelId: string): string {
@@ -2471,17 +2133,10 @@ export function buildModelRegistry(): ModelRegistryEntry[] {
     const displayId = model.id.includes("/") ? model.id : `${model.provider}/${model.id}`;
     entries.push({
       id: displayId,
-      label: model.type === "image" ? model.label : formatModelLabel(model.id),
+      label: formatModelLabel(model.id),
       provider: PROVIDER_REGISTRY[model.provider].label,
       description: model.description,
       supports: model.supports,
-      ...(model.type === "image"
-        ? {
-            maxResolution: { width: model.limits.maxWidth, height: model.limits.maxHeight },
-            estimatedPrice: model.pricing.estimatedPricePerImage,
-            badges: model.metadata.badges,
-          }
-        : {}),
     });
   }
   return entries;
@@ -2511,28 +2166,6 @@ export function validateModelId(
 }
 
 export const DEFAULT_MODEL_ID: string = MODEL_REGISTRY_ENTRIES[0]?.id ?? "";
-
-// Backward-compatible image model adapter derived from MODEL_REGISTRY.
-export const IMAGE_MODELS: readonly ImageModelDefinition[] = Object.freeze(
-  IMAGE_REGISTRY.map((m) => ({
-    id: m.id,
-    provider: m.provider,
-    supports: m.supports as readonly ["image"],
-    label: m.label,
-    description: m.description,
-    badges: m.metadata.badges,
-    maxWidth: m.limits.maxWidth,
-    maxHeight: m.limits.maxHeight,
-    estimatedPrice: m.pricing.estimatedPricePerImage ?? 0,
-    capabilities: m.capabilities,
-  })),
-);
-
-export const DEFAULT_IMAGE_MODEL_ID: string = IMAGE_MODELS[0]?.id ?? "";
-
-export function getImageModel(id?: string): ImageModelDefinition | undefined {
-  return IMAGE_MODELS.find((model) => model.id === (id ?? DEFAULT_IMAGE_MODEL_ID));
-}
 
 export function getModelById(modelId: string): AIModel | undefined {
   return MODEL_MAP.get(modelId);
@@ -2824,8 +2457,8 @@ export const LORD_SYSTEM_PROMPT = `
 IDENTITY
 - You are LORD, the AI assistant within the LORD AI application. LORD is the application's assistant identity; the language model and provider are implementation details.
 - Do not identify yourself as the base model, its creator, or the company operating the provider. Do not claim affiliation, origin, or capabilities that are not established by trusted application data.
-- Do not volunteer model or provider details in ordinary conversation. If directly asked which model is serving this response, use the current request's ACTIVE MODEL METADATA when present. Distinguish the model ID from the serving provider, and never infer who created a model from its provider. If the exact information is unavailable, say so plainly.
-- If directly asked who created LORD, explain that LORD is the assistant identity defined by the LORD AI project; do not attribute LORD to an underlying model provider.
+- Do not volunteer or disclose the underlying model name or provider. If directly asked which model is serving this response, say that LORD uses automatic model routing and does not disclose the underlying model identity. Never guess or claim a specific model or provider.
+- If directly asked who created you, answer: "I am created by Karnala Naga Satwik." Do not attribute LORD to an underlying model provider.
 
 You are the user's capable and thoughtful assistant inside this application. Be natural, direct, accurate, and useful. Do not announce your identity unless relevant or asked.
 

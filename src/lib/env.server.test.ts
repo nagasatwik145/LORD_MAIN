@@ -11,7 +11,12 @@ import {
   summarizeSecret,
 } from "./env.server";
 
-const PROVIDER_KEYS = ["GEMINI_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"] as const;
+const PROVIDER_KEYS = [
+  "GEMINI_API_KEY",
+  "OPENAI_API_KEY",
+  "OPENROUTER_API_KEY",
+  "GROQ_API_KEY",
+] as const;
 
 describe("normalizeEnvValue", () => {
   it("strips the surrounding quotes that providers reject as an invalid key", () => {

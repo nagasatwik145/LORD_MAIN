@@ -4,8 +4,7 @@
 // so the frontend can render an actionable, request-correlated message instead
 // of a generic "An error occurred." (see Phase 5 of the production audit).
 //
-// Two wire formats are supported so this works for both the streaming chat
-// pipeline and the JSON image pipeline:
+// Two wire formats are supported for streaming chat and JSON API responses:
 //   - struct (object)      -> returned as the JSON body of a non-2xx response
 //   - stringified struct    -> embedded into the AI-SDK UI message stream via
 //                              `toUIMessageStreamResponse({ onError })`, which
@@ -124,8 +123,6 @@ function providerLabel(provider: string): string {
       return "OpenRouter";
     case "openai":
       return "OpenAI";
-    case "cloudflare":
-      return "Cloudflare";
     default:
       return provider === "unknown" || !provider ? "The AI provider" : provider;
   }
@@ -137,7 +134,7 @@ function shortId(requestId: string): string {
 
 /**
  * Turn a normalized error into the friendly, user-facing sentence required by
- * Phase 11 (e.g. "Cloudflare timeout. Request ID: 7A91. Retry.").
+ * Phase 11 (e.g. "OpenRouter timeout. Request ID: 7A91. Retry.").
  */
 export function formatUserFacingError(err: LordError): string {
   const id = shortId(err.requestId);

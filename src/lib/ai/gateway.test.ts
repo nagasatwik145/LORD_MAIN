@@ -4,13 +4,28 @@ import { LORD_SYSTEM_PROMPT } from "@/config/lord-config";
 
 const mocks = vi.hoisted(() => ({
   streamChat: vi.fn(),
+  groqStreamChat: vi.fn(),
   completeChat: vi.fn(),
-  getAIConfig: vi.fn(() => ({ openRouterApiKey: "test-key" })),
+  getChatAIConfig: vi.fn(() => ({ openRouterApiKey: "test-key", groqApiKey: "groq-test-key" })),
 }));
 
 vi.mock("./config", () => ({
   AIConfigurationError: class AIConfigurationError extends Error {},
-  getAIConfig: mocks.getAIConfig,
+  getChatAIConfig: mocks.getChatAIConfig,
+}));
+
+vi.mock("./groq-client", () => ({
+  GroqClient: class MockGroqClient {
+    async completeChat(...args: unknown[]) {
+      return mocks.completeChat(...args);
+    }
+
+    async *streamChatEvents(...args: unknown[]) {
+      for await (const delta of mocks.groqStreamChat(...args)) {
+        if (delta) yield { type: "text", delta };
+      }
+    }
+  },
 }));
 
 vi.mock("./client", () => ({
@@ -38,7 +53,8 @@ describe("streamChat", () => {
   beforeEach(() => {
     mocks.streamChat.mockReset();
     mocks.completeChat.mockReset();
-    mocks.getAIConfig.mockClear();
+    mocks.getChatAIConfig.mockClear();
+    mocks.groqStreamChat.mockReset();
     clearModelAvailabilityForTests();
     vi.spyOn(console, "info").mockImplementation(() => undefined);
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -70,6 +86,29 @@ describe("streamChat", () => {
       "second-model:free",
     ]);
     expect(body).toContain("Lord is ready.");
+  });
+
+  it("uses the configured Groq client for the automatic Groq fallback", async () => {
+    mocks.streamChat.mockImplementationOnce(async function* () {
+      yield "";
+      throw new OpenRouterError("invalid_api_key", 401);
+    });
+    mocks.groqStreamChat.mockImplementationOnce(() => tokens("Groq fallback answer."));
+
+    const response = streamChat(
+      [{ role: "user", content: "hello" }],
+      undefined,
+      ["primary-model:free", "secondary-model:free", "groq/llama-3.3-70b-versatile"],
+      "00000000-0000-4000-8000-000000000001",
+    );
+
+    expect(await response.text()).toContain("Groq fallback answer.");
+    expect(mocks.groqStreamChat).toHaveBeenCalledWith(
+      expect.any(Array),
+      "groq/llama-3.3-70b-versatile",
+      expect.any(AbortSignal),
+      1400,
+    );
   });
 
   it.each([
@@ -108,10 +147,10 @@ describe("streamChat", () => {
     );
     expect(firstAttemptSystem.content).toContain("You are LORD");
     expect(fallbackSystem.content).toContain("You are LORD");
-    expect(firstAttemptSystem.content).toContain("Serving provider: OpenRouter");
-    expect(fallbackSystem.content).toContain("Serving provider: OpenRouter");
-    expect(firstAttemptSystem.content).toContain('"google/gemma-4-31b-it:free"');
-    expect(fallbackSystem.content).toContain('"openai/gpt-oss-20b:free"');
+    expect(firstAttemptSystem.content).not.toContain("Serving provider");
+    expect(fallbackSystem.content).not.toContain("Serving provider");
+    expect(firstAttemptSystem.content).not.toContain("google/gemma-4-31b-it:free");
+    expect(fallbackSystem.content).not.toContain("openai/gpt-oss-20b:free");
     expect(mocks.streamChat.mock.calls[1][3]).toBe(700);
   });
 

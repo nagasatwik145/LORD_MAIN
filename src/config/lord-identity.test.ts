@@ -9,19 +9,18 @@ describe("LORD application identity instructions", () => {
     expect(LORD_IDENTITY.name).toBe("LORD");
   });
 
-  it("requires direct, transparent model answers based on current request metadata", () => {
-    expect(LORD_SYSTEM_PROMPT).toContain("If directly asked which model is serving this response");
-    expect(LORD_SYSTEM_PROMPT).toContain(
-      "If the exact information is unavailable, say so plainly.",
-    );
-    expect(LORD_SYSTEM_PROMPT).toContain("never infer who created a model from its provider");
+  it("does not disclose the underlying model or provider", () => {
+    expect(LORD_SYSTEM_PROMPT).toContain("Do not volunteer or disclose the underlying model name");
+    expect(LORD_SYSTEM_PROMPT).toContain("does not disclose the underlying model identity");
+    expect(LORD_SYSTEM_PROMPT).not.toContain("ACTIVE MODEL METADATA");
   });
 
-  it("describes LORD as the product identity when asked who created it", () => {
+  it("identifies Karnala Naga Satwik as LORD's creator", () => {
+    expect(LORD_IDENTITY.creator).toBe("Karnala Naga Satwik");
     expect(LORD_SYSTEM_PROMPT).toContain(
-      "LORD is the assistant identity defined by the LORD AI project",
+      'If directly asked who created you, answer: "I am created by Karnala Naga Satwik."',
     );
-    expect(LORD_SYSTEM_PROMPT).toContain("do not attribute LORD to an underlying model provider");
+    expect(LORD_SYSTEM_PROMPT).toContain("Do not attribute LORD to an underlying model provider");
   });
 
   it("prohibits fabricated provider affiliations, origins, and capabilities", () => {

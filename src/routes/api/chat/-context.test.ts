@@ -13,7 +13,6 @@ const options: ChatContextOptions = {
     projectId: "project-1",
     mode: "coding",
     task: "coding",
-    provider: "openrouter",
   },
 };
 
@@ -33,7 +32,7 @@ describe("chat context builder", () => {
 
     expect(systemText).toContain("You are LORD, the AI assistant within the LORD AI application");
     expect(systemText).toContain("Do not identify yourself as the base model");
-    expect(systemText).toContain("If directly asked which model is serving this response");
+    expect(systemText).toContain("does not disclose the underlying model identity");
   });
 
   it("injects relevant memory and whitelisted application context", () => {
@@ -45,10 +44,21 @@ describe("chat context builder", () => {
     expect(result[0].role).toBe("system");
     expect(result[0].content).toContain("The user is building an authentication system");
     expect(result[0].content).toContain("/projects/current");
+    expect(result[0].content).not.toContain("openrouter");
     expect(result.at(-1)).toMatchObject({
       role: "user",
       content: "Continue my authentication system",
     });
+  });
+
+  it("does not include backend provider information in assistant context", () => {
+    const systemMessage = buildChatContextMessages(
+      [message("user-2", "user", "Who are you?")],
+      options,
+    ).find((item) => item.role === "system");
+
+    expect(systemMessage?.content).not.toContain("google/gemma");
+    expect(systemMessage?.content).not.toContain("openrouter");
   });
 
   it("summarizes older turns, preserves the current request, and stays within budget", () => {

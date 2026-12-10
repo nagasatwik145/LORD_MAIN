@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from "framer-motion";
-import { Upload, Image, Palette, FileText, Mic, Globe, Youtube } from "lucide-react";
+import { Upload, Image, FileText, Mic, Globe, Youtube } from "lucide-react";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { cn } from "@/lib/utils";
 
@@ -12,7 +12,6 @@ interface ToolItem {
 const TOOLS: ToolItem[] = [
   { id: "upload", label: "Upload File", icon: Upload },
   { id: "image", label: "Upload Image", icon: Image },
-  { id: "create", label: "Create Image", icon: Palette },
   { id: "pdf", label: "PDF", icon: FileText },
   { id: "web", label: "Website", icon: Globe },
   { id: "youtube", label: "YouTube", icon: Youtube },

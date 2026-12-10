@@ -17,7 +17,7 @@ This update records the security fixes and verification performed after the base
 
 - The initial `npm audit` reported 34 advisories: 2 critical, 14 high, 14 moderate, and 4 low.
 - `npm audit fix` applied semver-compatible lockfile updates (28 packages changed, 3 added, 4 removed; `package.json` unchanged). The subsequent audit reports 15 advisories: 0 critical, 4 high, 7 moderate, and 4 low.
-- Remaining affected paths include `postal-mime` through `@heyputer/puter.js`, `image-size` through `pptxgenjs`, Vitest and its mocker/coverage packages, `uuid` through `exceljs` and `xcode`, and KaTeX through the Markdown math packages.
+- At audit time, one affected path was `postal-mime` through the then-present `@heyputer/puter.js` image-generation dependency; that dependency has since been removed. Other affected paths include `image-size` through `pptxgenjs`, Vitest and its mocker/coverage packages, `uuid` through `exceljs` and `xcode`, and KaTeX through the Markdown math packages.
 - No forced updates were applied. npm's forced recommendations include compatibility-breaking version changes or downgrades for packages such as `pptxgenjs`, `rehype-katex`, `exceljs`, and `@capacitor/cli`; changing those without targeted feature tests would be unsafe. The remaining advisory paths need targeted upstream/compatibility review.
 
 ### Current verification

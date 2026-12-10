@@ -9,7 +9,6 @@ import {
   History,
   Copy,
   Check,
-  Cpu,
   RefreshCcw,
   Search,
   Pin,
@@ -32,8 +31,11 @@ import { RichMessage } from "@/components/lord/RichMessage";
 import { TypingDots } from "@/components/lord/TypingDots";
 import { ChatInput } from "@/components/lord/chat/input/ChatInput";
 import { ProblemSolvingSelector } from "@/components/lord/ProblemSolvingSelector";
-import { ModeSelector, ModelSelector } from "@/components/lord/chat/input/ModelSelector";
-import { FREE_CHAT_MODEL_IDS } from "@/lib/ai/chat-model-catalog";
+import {
+  ModeSelector,
+  ModelSelector,
+  type ChatModelChoice,
+} from "@/components/lord/chat/input/ModelSelector";
 import { isUnsafeAssistantError, safeChatErrorMessage } from "@/lib/ai/safe-chat-error";
 import {
   linkSourceCitations,
@@ -49,12 +51,15 @@ import {
   type ChatAttachmentReference,
 } from "@/components/lord/chat/ChatAttachmentPreview";
 import { ChatErrorBoundary } from "@/components/lord/ChatErrorBoundary";
-import ImageGenModal from "@/components/lord/ImageGenModal";
-import { detectImageIntent, isInternalImageToolPayload } from "@/lib/ai/image";
 import {
   GeneratedImageMessage,
   type ImageGenerationMessageData,
 } from "@/components/lord/chat/GeneratedImageMessage";
+import {
+  DEFAULT_OPENROUTER_IMAGE_MODEL_ID,
+  isSelectableImageModelId,
+} from "@/lib/ai/openrouter-models";
+import { isImageGenerationPrompt, requestedImageCount } from "@/services/image/image-intent";
 import type { ChatSubmitPayload } from "@/components/lord/chat/input/types";
 import { getToolDef } from "@/components/lord/chat/input/tools";
 import {
@@ -68,6 +73,7 @@ import { usePersistedState } from "@/lib/use-persisted-state";
 import { tokenUsageStore, type TokenUsageEvent } from "@/lib/token-usage-store";
 import { getUserSettings } from "@/lib/user-settings.functions";
 import { supabase } from "@/integrations/supabase/client";
+import type { Json } from "@/integrations/supabase/types";
 import { getApiBaseUrl } from "@/lib/api-config";
 import {
   getOfflineConversations,
@@ -410,25 +416,19 @@ function ChatPage() {
       ));
 
   const [mode, setMode] = usePersistedState<LordMode>("chat-mode", DEFAULT_MODE);
-  const [modelId, setModelId] = usePersistedState<string>("chat-model-id", FREE_CHAT_MODEL_IDS[0]);
   const [localChatMode, setLocalChatMode] = usePersistedState("chat-local-mode", false);
-  const isLocalChatActive = localChatMode || mode === "local";
+  const [selectedChatModel, setSelectedChatModel] = usePersistedState<ChatModelChoice>(
+    "chat-selected-model",
+    "auto",
+  );
+  const isLocalChatActive =
+    localChatMode || mode === "local" || selectedChatModel === "qwen3-local";
   const localChatModeRef = useRef(localChatMode);
   localChatModeRef.current = isLocalChatActive;
   const [councilEnabled, setCouncilEnabled] = useState(false);
   const [councilProgress, setCouncilProgress] = useState<CouncilProgress | null>(null);
   const councilEnabledRef = useRef(councilEnabled);
   councilEnabledRef.current = councilEnabled;
-  const accessibleModels = (modelCatalogQuery.data?.models ?? []).filter(
-    (model) => model.available && (!model.proOnly || modelCatalogQuery.data?.isPro),
-  );
-  const selectedModelId = isAuthenticatedUser
-    ? accessibleModels.some((model) => model.id === modelId)
-      ? modelId
-      : (accessibleModels[0]?.id ?? FREE_CHAT_MODEL_IDS[0])
-    : FREE_CHAT_MODEL_IDS.some((freeModelId) => freeModelId === modelId)
-      ? modelId
-      : FREE_CHAT_MODEL_IDS[0];
   const [responseStyle] = usePersistedState<ResponseStyle>("chat-response-style", "balanced");
   const [fastReply, setFastReply] = usePersistedState("chat-fast-reply", false);
   const [webSearch, setWebSearch] = usePersistedState("chat-web-search", false);
@@ -489,9 +489,6 @@ function ChatPage() {
   const problemFlowSignatureRef = useRef<string | null>(null);
   const problemSolverGuardRef = useRef<string | null>(null);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
-  const [imageModalOpen, setImageModalOpen] = useState(false);
-  const [imagePrompt, setImagePrompt] = useState("");
-  const imageRequestsInFlightRef = useRef(new Set<string>());
   const [conversationId, setConversationId] = useState<string | null>(null);
   useEffect(() => {
     setCouncilProgress(null);
@@ -623,7 +620,7 @@ function ChatPage() {
   const modeRef = useRef<LordMode>(mode);
   const requestBodyRef = useRef({
     mode,
-    modelId: selectedModelId,
+    modelId: undefined as string | undefined,
     projectId: requestedProjectId,
     context: {
       page: currentRoute,
@@ -642,7 +639,12 @@ function ChatPage() {
 
   requestBodyRef.current = {
     mode,
-    modelId: selectedModelId,
+    modelId:
+      isLocalChatActive ||
+      selectedChatModel === "auto" ||
+      isSelectableImageModelId(selectedChatModel)
+        ? undefined
+        : selectedChatModel,
     projectId: requestedProjectId,
     context: {
       page: currentRoute,
@@ -1690,135 +1692,8 @@ function ChatPage() {
       window.removeEventListener("lord:chat-open-conversation", openRequestedConversation);
   }, [loadConversation]);
 
-  const runImageGeneration = useCallback(
-    async (message: UIMessage, targetConversationId: string) => {
-      if (imageRequestsInFlightRef.current.has(message.id)) return;
-      imageRequestsInFlightRef.current.add(message.id);
-      const assistantId = crypto.randomUUID();
-      const prompt = getMessageText(message).trim();
-      const runningMessage: UIMessage = {
-        id: assistantId,
-        role: "assistant",
-        parts: [{ type: "text", text: "" }],
-        metadata: { imageGeneration: { status: "running" } },
-      };
-      setMessages((previous) => [
-        ...previous.filter((item) => item.id !== message.id),
-        message,
-        runningMessage,
-      ]);
-      setSavingMessage(true);
-      setProcessingLabel("Generating your image…");
-      setPersistenceError(null);
-
-      try {
-        const response = await authenticatedFetch(`${getApiBaseUrl()}/api/images`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt, conversationId: targetConversationId }),
-        });
-        const body = (await response.json().catch(() => null)) as {
-          success?: boolean;
-          images?: unknown;
-          imageUrl?: unknown;
-          messageIds?: unknown;
-          persisted?: unknown;
-          error?: unknown;
-          code?: unknown;
-        } | null;
-        if (!response.ok || !body?.success) {
-          const messageText =
-            typeof body?.error === "string"
-              ? body.error
-              : "Image generation is unavailable. Please try again later.";
-          throw new Error(
-            body?.code === "MISSING_CREDENTIALS"
-              ? "Image generation has no configured provider. The server needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN, or its existing OpenRouter image fallback must be configured. Please contact the site administrator."
-              : messageText,
-          );
-        }
-        const urls = Array.isArray(body.images)
-          ? body.images.filter((url): url is string => typeof url === "string" && url.length > 0)
-          : typeof body.imageUrl === "string"
-            ? [body.imageUrl]
-            : [];
-        if (!urls.length) throw new Error("The image service returned no displayable image.");
-        const data: ImageGenerationMessageData = {
-          status: "success",
-          ...(body.persisted === false
-            ? {
-                message:
-                  "Image created, but it could not be saved. It may not remain available after this chat reloads.",
-              }
-            : {}),
-          images: urls.map((url) => ({
-            url,
-            alt: prompt,
-            mimeType: url.match(/^data:(image\/[^;]+)/)?.[1],
-          })),
-        };
-        const persistedMessageId =
-          Array.isArray(body.messageIds) && typeof body.messageIds[0] === "string"
-            ? body.messageIds[0]
-            : assistantId;
-        setMessages((previous) => {
-          const withoutRealtimeDuplicate = previous.filter(
-            (item) => item.id !== persistedMessageId || item.id === assistantId,
-          );
-          return withoutRealtimeDuplicate.map((item) =>
-            item.id === assistantId
-              ? { ...item, id: persistedMessageId, metadata: { imageGeneration: data } }
-              : item,
-          );
-        });
-      } catch (error) {
-        const safeMessage =
-          error instanceof Error ? error.message : "Image generation failed. Please try again.";
-        const data: ImageGenerationMessageData = { status: "error", message: safeMessage };
-        setMessages((previous) =>
-          previous.map((item) =>
-            item.id === assistantId ? { ...item, metadata: { imageGeneration: data } } : item,
-          ),
-        );
-        const tag = createClientTag();
-        markClientTagSent(tag);
-        await supabase
-          .from("messages")
-          .insert({
-            id: assistantId,
-            conversation_id: targetConversationId,
-            user_id: userId,
-            role: "assistant",
-            message_type: "image",
-            content: "",
-            metadata: {
-              imageGeneration: data,
-            } as unknown as import("@/integrations/supabase/types").Json,
-            model: "image-generation",
-            client_tag: tag,
-          })
-          .then(({ error: insertError }) => {
-            if (insertError) console.warn("Could not persist image generation failure message.");
-          });
-      } finally {
-        imageRequestsInFlightRef.current.delete(message.id);
-        setProcessingLabel(null);
-        setSavingMessage(false);
-        requestInFlightRef.current = false;
-        qc.invalidateQueries({ queryKey: ["messages", targetConversationId], exact: true });
-      }
-    },
-    [qc, setMessages, userId],
-  );
-
-  // Send a user message to the AI, choosing chat or image generation. The user
-  // message is already persisted in Supabase at this point.
+  // The user message is already persisted in Supabase at this point.
   const sendToAI = (message: UIMessage, conversationId: string, isNew: boolean) => {
-    if (detectImageIntent(getMessageText(message))) {
-      if (isNew) setPendingInitialSend({ conversationId, message });
-      else void runImageGeneration(message, conversationId);
-      return;
-    }
     if (councilEnabledRef.current) {
       setCouncilProgress({
         status: "selecting",
@@ -2089,10 +1964,6 @@ function ChatPage() {
         messageId: pendingInitialSend.message.id,
       }),
     );
-    if (detectImageIntent(getMessageText(pendingInitialSend.message))) {
-      void runImageGeneration(pendingInitialSend.message, pendingInitialSend.conversationId);
-      return;
-    }
     const pendingMessageId = pendingInitialSend.message.id;
     if (!claimRequestOnce(startedChatRequestsRef.current, pendingMessageId)) return;
     void sendMessage()
@@ -2104,7 +1975,7 @@ function ChatPage() {
         requestInFlightRef.current = false;
         setSavingMessage(false);
       });
-  }, [conversationId, pendingInitialSend, runImageGeneration, sendMessage, setMessages, status]);
+  }, [conversationId, pendingInitialSend, sendMessage, setMessages, status]);
 
   const buildMessageText = async (payload: ChatSubmitPayload): Promise<string> => {
     let text = payload.text;
@@ -2277,16 +2148,14 @@ function ChatPage() {
       setFailedPayload(payload);
       return false;
     }
-    if (payload.tool === "create-image") {
-      setImagePrompt(
-        payload.text.replace(/^(generate|create) an? image(?: of|:)?\s*/i, "").trim() ||
-          payload.text,
-      );
-      setImageModalOpen(true);
-      return true;
-    }
     setFailedPayload(null);
     const rawText = payload.text.trim();
+    const hasImageReference = payload.attachments.some((attachment) => attachment.kind === "image");
+    const imageModelSelected = isSelectableImageModelId(selectedChatModel);
+    const imageGenerationRequested =
+      payload.tool === "image-generation" ||
+      imageModelSelected ||
+      isImageGenerationPrompt(rawText, hasImageReference);
     const rawProblemKey = normalizeProblemFlowSignature(rawText);
     const freshProblemIntent = detectProblemSolvingIntent(
       rawText,
@@ -2301,6 +2170,7 @@ function ChatPage() {
     }
 
     if (
+      !imageGenerationRequested &&
       (freshProblemIntent.kind === "solve" ||
         freshProblemIntent.kind === "hint" ||
         freshProblemIntent.kind === "check-answer") &&
@@ -2328,6 +2198,11 @@ function ChatPage() {
         setProcessingLabel(null);
         return true;
       }
+    }
+
+    if (!user && imageGenerationRequested) {
+      setPersistenceError("Sign in to generate images.");
+      return false;
     }
 
     if (!user) {
@@ -2636,6 +2511,154 @@ function ChatPage() {
         .then(({ error }) => error);
       maybeGenerateTitle(convId, text, existing ? existing.title : "");
 
+      if (imageGenerationRequested) {
+        const imageModelId = isSelectableImageModelId(selectedChatModel)
+          ? selectedChatModel
+          : DEFAULT_OPENROUTER_IMAGE_MODEL_ID;
+        const imageCount = requestedImageCount(rawText);
+        const imageReferences = multimodalParts.flatMap((part) =>
+          part.mediaType.startsWith("image/")
+            ? [{ mediaType: part.mediaType, dataUrl: part.url }]
+            : [],
+        );
+        const assistantMessageId = crypto.randomUUID();
+        const runningData: ImageGenerationMessageData = {
+          status: "running",
+          message: imageCount === 1 ? "Creating your image…" : `Creating ${imageCount} images…`,
+        };
+        const runningMetadata: Json = {
+          imageGeneration: { status: "running", message: runningData.message },
+        };
+        const assistantTag = createClientTag();
+        markClientTagSent(assistantTag);
+        const { error: assistantInsertError } = await supabase.from("messages").insert({
+          id: assistantMessageId,
+          conversation_id: convId,
+          user_id: userId,
+          role: "assistant",
+          content: "",
+          model: imageModelId,
+          client_tag: assistantTag,
+          metadata: runningMetadata,
+          message_type: "image",
+          streaming: false,
+        });
+        if (assistantInsertError) {
+          setMessages((previous) => [
+            ...previous.filter((message) => message.id !== userMessage.id),
+            userMessage,
+          ]);
+          setPersistenceError(
+            "Your prompt was saved, but image generation could not be started. Please retry.",
+          );
+          console.error("Could not create image-generation chat message.", assistantInsertError);
+          toast.error("Image generation could not be started.");
+          requestInFlightRef.current = false;
+          setSavingMessage(false);
+          setProcessingLabel(null);
+          qc.invalidateQueries({ queryKey: ["messages", dbConvId], exact: true });
+          return true;
+        }
+
+        const assistantMessage: UIMessage = {
+          id: assistantMessageId,
+          role: "assistant",
+          parts: [{ type: "text", text: "" }],
+          metadata: runningMetadata,
+        };
+        setMessages((previous) => [
+          ...previous.filter(
+            (message) => message.id !== userMessage.id && message.id !== assistantMessageId,
+          ),
+          userMessage,
+          assistantMessage,
+        ]);
+        setProcessingLabel("Generating image…");
+        const updateImageMessage = (data: ImageGenerationMessageData) => {
+          setMessages((previous) =>
+            previous.map((message) =>
+              message.id === assistantMessageId
+                ? { ...message, metadata: { imageGeneration: data } }
+                : message,
+            ),
+          );
+        };
+
+        try {
+          const response = await authenticatedFetch(`${getApiBaseUrl()}/api/images/generate`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              conversationId: convId,
+              messageId: assistantMessageId,
+              modelId: imageModelId,
+              prompt: rawText,
+              count: imageCount,
+              references: imageReferences,
+            }),
+          });
+          const result = (await response.json().catch(() => null)) as {
+            status?: "success";
+            images?: ImageGenerationMessageData["images"];
+            message?: string;
+            error?: { message?: string };
+          } | null;
+          if (!response.ok || result?.status !== "success" || !result.images?.length) {
+            throw new Error(result?.error?.message || "Image generation failed. Please try again.");
+          }
+          const successData: ImageGenerationMessageData = {
+            status: "success",
+            images: result.images,
+            ...(result.message ? { message: result.message } : {}),
+          };
+          updateImageMessage(successData);
+          qc.invalidateQueries({ queryKey: ["messages", dbConvId], exact: true });
+          qc.invalidateQueries({ queryKey: conversationsQueryKey, exact: true });
+        } catch (error) {
+          const message =
+            error instanceof Error
+              ? safeChatErrorMessage(error.message)
+              : "Image generation failed.";
+          const errorData: ImageGenerationMessageData = { status: "error", message };
+          const errorMetadata: Json = {
+            imageGeneration: { status: "error", message },
+          };
+          updateImageMessage(errorData);
+          const { error: persistError } = await supabase
+            .from("messages")
+            .update({
+              content: "",
+              metadata: errorMetadata,
+              message_type: "image",
+              streaming: false,
+            })
+            .eq("id", assistantMessageId)
+            .eq("conversation_id", convId);
+          if (persistError) {
+            console.error("Could not persist image-generation error state.", persistError);
+            setPersistenceError("Image generation failed, and its error state could not be saved.");
+          } else {
+            setPersistenceError(message);
+          }
+          toast.error("Image generation failed.", { description: message });
+          qc.invalidateQueries({ queryKey: ["messages", dbConvId], exact: true });
+        } finally {
+          requestInFlightRef.current = false;
+          setSavingMessage(false);
+          setProcessingLabel(null);
+        }
+
+        touchPromise.then((touchError) => {
+          if (touchError) {
+            console.error("Could not update conversation activity after image generation.", {
+              conversationId: convId,
+              error: touchError.message,
+            });
+          }
+        });
+        return true;
+      }
+
       // Detect calendar event in user message — confirm before persisting.
       const detected = detectCalendarEvent(text);
       if (detected && detected.confidence > 0.5) {
@@ -2857,9 +2880,8 @@ function ChatPage() {
             .filter((p) => (p as { type: string }).type === "text")
             .map((p) => (p as { text?: string }).text ?? "")
             .join("");
-          const leakedToolPayload = m.role === "assistant" && isInternalImageToolPayload(text);
           const unsafeResponse = m.role === "assistant" && isUnsafeAssistantError(text);
-          const visibleText = leakedToolPayload || unsafeResponse ? "" : text;
+          const visibleText = unsafeResponse ? "" : text;
           const imageGeneration = (
             m.metadata as { imageGeneration?: ImageGenerationMessageData } | undefined
           )?.imageGeneration;
@@ -3015,14 +3037,6 @@ function ChatPage() {
                   <div className="text-sm text-foreground">
                     <RichMessage text={linkedVisibleText} streaming={isStreaming} />
                     {imageGeneration && <GeneratedImageMessage data={imageGeneration} />}
-                    {leakedToolPayload && (
-                      <GeneratedImageMessage
-                        data={{
-                          status: "error",
-                          message: "I couldn't complete that image request. Please try again.",
-                        }}
-                      />
-                    )}
                     {(sourceParts.length > 0 || reasoningText) && (
                       <details className="mt-3 rounded-xl border border-white/10 bg-white/[0.03] text-xs">
                         <summary className="cursor-pointer select-none px-3 py-2 text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400">
@@ -3163,7 +3177,7 @@ function ChatPage() {
                     {!isStreaming && (
                       <MessageActions
                         text={visibleText}
-                        canRegenerate={isLast && !busy && !imageGeneration && !leakedToolPayload}
+                        canRegenerate={isLast && !busy && !imageGeneration}
                         onRegenerate={regenerateLast}
                         pinned={isPinned}
                         feedback={messageFeedback[m.id]}
@@ -3377,6 +3391,19 @@ function ChatPage() {
                     onChange={(nextMode) => {
                       setMode(nextMode);
                       setLocalChatMode(nextMode === "local");
+                      if (nextMode !== "local" && selectedChatModel === "qwen3-local") {
+                        setSelectedChatModel("auto");
+                      }
+                      emitDashboardEvent("ai");
+                    }}
+                  />
+                  <ModelSelector
+                    value={isLocalChatActive ? "qwen3-local" : selectedChatModel}
+                    onChange={(choice) => {
+                      const useLocalChat = choice === "qwen3-local";
+                      setSelectedChatModel(choice);
+                      setLocalChatMode(useLocalChat);
+                      if (!useLocalChat && mode === "local") setMode(DEFAULT_MODE);
                       emitDashboardEvent("ai");
                     }}
                   />
@@ -3424,42 +3451,6 @@ function ChatPage() {
                     <ShieldCheck className="h-3.5 w-3.5" />
                     Reality Check
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isLocalChatActive) {
-                        setLocalChatMode(false);
-                        if (mode === "local") setMode(DEFAULT_MODE);
-                      } else {
-                        setLocalChatMode(true);
-                      }
-                    }}
-                    aria-pressed={isLocalChatActive}
-                    title={
-                      isLocalChatActive
-                        ? "Use the remote chat service"
-                        : "Use the local Termux llama-server at 127.0.0.1:8080"
-                    }
-                    className={cn(
-                      "inline-flex h-9 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400",
-                      isLocalChatActive
-                        ? "border-cyan-300/50 bg-cyan-300/15 text-cyan-100"
-                        : "border-border/60 bg-background/40 text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    <Cpu className="h-3.5 w-3.5" />
-                    {isLocalChatActive ? "Qwen3 local" : "Local"}
-                  </button>
-                  {!isLocalChatActive && (
-                    <ModelSelector
-                      value={selectedModelId}
-                      enabled={isAuthenticatedUser}
-                      onChange={(nextModelId) => {
-                        setModelId(nextModelId);
-                        emitDashboardEvent("ai");
-                      }}
-                    />
-                  )}
                   <ShareButton
                     userId={userId ?? ""}
                     conversationId={conversationId}
@@ -3770,16 +3761,6 @@ function ChatPage() {
         </Sheet>
       </AppShell>
       <Toaster />
-      <ImageGenModal
-        open={imageModalOpen}
-        onClose={() => setImageModalOpen(false)}
-        conversationId={conversationId}
-        initialPrompt={imagePrompt}
-        onInsert={() => {
-          setImageModalOpen(false);
-          toast.success("Image generated — available in your gallery.");
-        }}
-      />
     </>
   );
 }

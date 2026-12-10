@@ -51,7 +51,6 @@ import { Route as ApiDeveloperLabRouteImport } from './routes/api/developer-lab'
 import { Route as ApiGamesRouteImport } from './routes/api/games'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiHealthCenterRouteImport } from './routes/api/health-center'
-import { Route as ApiImagesRouteImport } from './routes/api/images'
 import { Route as ApiKnowledgeGraphRouteImport } from './routes/api/knowledge-graph'
 import { Route as ApiMissionsRouteImport } from './routes/api/missions'
 import { Route as ApiModelsRouteImport } from './routes/api/models'
@@ -99,10 +98,8 @@ import { Route as ApiCommandPaletteSearchRouteImport } from './routes/api/comman
 import { Route as ApiDashboardsIndexRouteImport } from './routes/api/dashboards/index'
 import { Route as ApiDeveloperLabHistoryRouteImport } from './routes/api/developer-lab/history'
 import { Route as ApiGuestSessionRouteImport } from './routes/api/guest/session'
-import { Route as ApiImageHealthRouteImport } from './routes/api/image/health'
 import { Route as ApiImagesIdRouteImport } from './routes/api/images/$id'
-import { Route as ApiImagesModelsRouteImport } from './routes/api/images/models'
-import { Route as ApiImagesRegenerateRouteImport } from './routes/api/images/regenerate'
+import { Route as ApiImagesGenerateRouteImport } from './routes/api/images/generate'
 import { Route as ApiKnowledgeIndexRouteImport } from './routes/api/knowledge/index'
 import { Route as ApiKnowledgeIdRouteImport } from './routes/api/knowledge/$id'
 import { Route as ApiKnowledgeUploadRouteImport } from './routes/api/knowledge/upload'
@@ -374,11 +371,6 @@ const ApiHealthCenterRoute = ApiHealthCenterRouteImport.update({
   path: '/api/health-center',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiImagesRoute = ApiImagesRouteImport.update({
-  id: '/api/images',
-  path: '/api/images',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiKnowledgeGraphRoute = ApiKnowledgeGraphRouteImport.update({
   id: '/api/knowledge-graph',
   path: '/api/knowledge-graph',
@@ -630,25 +622,15 @@ const ApiGuestSessionRoute = ApiGuestSessionRouteImport.update({
   path: '/api/guest/session',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiImageHealthRoute = ApiImageHealthRouteImport.update({
-  id: '/api/image/health',
-  path: '/api/image/health',
+const ApiImagesIdRoute = ApiImagesIdRouteImport.update({
+  id: '/api/images/$id',
+  path: '/api/images/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiImagesIdRoute = ApiImagesIdRouteImport.update({
-  id: '/$id',
-  path: '/$id',
-  getParentRoute: () => ApiImagesRoute,
-} as any)
-const ApiImagesModelsRoute = ApiImagesModelsRouteImport.update({
-  id: '/models',
-  path: '/models',
-  getParentRoute: () => ApiImagesRoute,
-} as any)
-const ApiImagesRegenerateRoute = ApiImagesRegenerateRouteImport.update({
-  id: '/regenerate',
-  path: '/regenerate',
-  getParentRoute: () => ApiImagesRoute,
+const ApiImagesGenerateRoute = ApiImagesGenerateRouteImport.update({
+  id: '/api/images/generate',
+  path: '/api/images/generate',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ApiKnowledgeIndexRoute = ApiKnowledgeIndexRouteImport.update({
   id: '/api/knowledge/',
@@ -976,7 +958,6 @@ export interface FileRoutesByFullPath {
   '/api/games': typeof ApiGamesRoute
   '/api/health': typeof ApiHealthRoute
   '/api/health-center': typeof ApiHealthCenterRoute
-  '/api/images': typeof ApiImagesRouteWithChildren
   '/api/knowledge-graph': typeof ApiKnowledgeGraphRoute
   '/api/missions': typeof ApiMissionsRoute
   '/api/models': typeof ApiModelsRoute
@@ -1016,10 +997,8 @@ export interface FileRoutesByFullPath {
   '/api/command-palette/search': typeof ApiCommandPaletteSearchRoute
   '/api/developer-lab/history': typeof ApiDeveloperLabHistoryRoute
   '/api/guest/session': typeof ApiGuestSessionRoute
-  '/api/image/health': typeof ApiImageHealthRoute
   '/api/images/$id': typeof ApiImagesIdRoute
-  '/api/images/models': typeof ApiImagesModelsRoute
-  '/api/images/regenerate': typeof ApiImagesRegenerateRoute
+  '/api/images/generate': typeof ApiImagesGenerateRoute
   '/api/knowledge/$id': typeof ApiKnowledgeIdRoute
   '/api/knowledge/upload': typeof ApiKnowledgeUploadRoute
   '/api/knowledge2/entities': typeof ApiKnowledge2EntitiesRoute
@@ -1125,7 +1104,6 @@ export interface FileRoutesByTo {
   '/api/games': typeof ApiGamesRoute
   '/api/health': typeof ApiHealthRoute
   '/api/health-center': typeof ApiHealthCenterRoute
-  '/api/images': typeof ApiImagesRouteWithChildren
   '/api/knowledge-graph': typeof ApiKnowledgeGraphRoute
   '/api/missions': typeof ApiMissionsRoute
   '/api/models': typeof ApiModelsRoute
@@ -1165,10 +1143,8 @@ export interface FileRoutesByTo {
   '/api/command-palette/search': typeof ApiCommandPaletteSearchRoute
   '/api/developer-lab/history': typeof ApiDeveloperLabHistoryRoute
   '/api/guest/session': typeof ApiGuestSessionRoute
-  '/api/image/health': typeof ApiImageHealthRoute
   '/api/images/$id': typeof ApiImagesIdRoute
-  '/api/images/models': typeof ApiImagesModelsRoute
-  '/api/images/regenerate': typeof ApiImagesRegenerateRoute
+  '/api/images/generate': typeof ApiImagesGenerateRoute
   '/api/knowledge/$id': typeof ApiKnowledgeIdRoute
   '/api/knowledge/upload': typeof ApiKnowledgeUploadRoute
   '/api/knowledge2/entities': typeof ApiKnowledge2EntitiesRoute
@@ -1277,7 +1253,6 @@ export interface FileRoutesById {
   '/api/games': typeof ApiGamesRoute
   '/api/health': typeof ApiHealthRoute
   '/api/health-center': typeof ApiHealthCenterRoute
-  '/api/images': typeof ApiImagesRouteWithChildren
   '/api/knowledge-graph': typeof ApiKnowledgeGraphRoute
   '/api/missions': typeof ApiMissionsRoute
   '/api/models': typeof ApiModelsRoute
@@ -1317,10 +1292,8 @@ export interface FileRoutesById {
   '/api/command-palette/search': typeof ApiCommandPaletteSearchRoute
   '/api/developer-lab/history': typeof ApiDeveloperLabHistoryRoute
   '/api/guest/session': typeof ApiGuestSessionRoute
-  '/api/image/health': typeof ApiImageHealthRoute
   '/api/images/$id': typeof ApiImagesIdRoute
-  '/api/images/models': typeof ApiImagesModelsRoute
-  '/api/images/regenerate': typeof ApiImagesRegenerateRoute
+  '/api/images/generate': typeof ApiImagesGenerateRoute
   '/api/knowledge/$id': typeof ApiKnowledgeIdRoute
   '/api/knowledge/upload': typeof ApiKnowledgeUploadRoute
   '/api/knowledge2/entities': typeof ApiKnowledge2EntitiesRoute
@@ -1429,7 +1402,6 @@ export interface FileRouteTypes {
     | '/api/games'
     | '/api/health'
     | '/api/health-center'
-    | '/api/images'
     | '/api/knowledge-graph'
     | '/api/missions'
     | '/api/models'
@@ -1469,10 +1441,8 @@ export interface FileRouteTypes {
     | '/api/command-palette/search'
     | '/api/developer-lab/history'
     | '/api/guest/session'
-    | '/api/image/health'
     | '/api/images/$id'
-    | '/api/images/models'
-    | '/api/images/regenerate'
+    | '/api/images/generate'
     | '/api/knowledge/$id'
     | '/api/knowledge/upload'
     | '/api/knowledge2/entities'
@@ -1578,7 +1548,6 @@ export interface FileRouteTypes {
     | '/api/games'
     | '/api/health'
     | '/api/health-center'
-    | '/api/images'
     | '/api/knowledge-graph'
     | '/api/missions'
     | '/api/models'
@@ -1618,10 +1587,8 @@ export interface FileRouteTypes {
     | '/api/command-palette/search'
     | '/api/developer-lab/history'
     | '/api/guest/session'
-    | '/api/image/health'
     | '/api/images/$id'
-    | '/api/images/models'
-    | '/api/images/regenerate'
+    | '/api/images/generate'
     | '/api/knowledge/$id'
     | '/api/knowledge/upload'
     | '/api/knowledge2/entities'
@@ -1729,7 +1696,6 @@ export interface FileRouteTypes {
     | '/api/games'
     | '/api/health'
     | '/api/health-center'
-    | '/api/images'
     | '/api/knowledge-graph'
     | '/api/missions'
     | '/api/models'
@@ -1769,10 +1735,8 @@ export interface FileRouteTypes {
     | '/api/command-palette/search'
     | '/api/developer-lab/history'
     | '/api/guest/session'
-    | '/api/image/health'
     | '/api/images/$id'
-    | '/api/images/models'
-    | '/api/images/regenerate'
+    | '/api/images/generate'
     | '/api/knowledge/$id'
     | '/api/knowledge/upload'
     | '/api/knowledge2/entities'
@@ -1854,7 +1818,6 @@ export interface RootRouteChildren {
   ApiGamesRoute: typeof ApiGamesRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiHealthCenterRoute: typeof ApiHealthCenterRoute
-  ApiImagesRoute: typeof ApiImagesRouteWithChildren
   ApiKnowledgeGraphRoute: typeof ApiKnowledgeGraphRoute
   ApiMissionsRoute: typeof ApiMissionsRoute
   ApiModelsRoute: typeof ApiModelsRoute
@@ -1880,7 +1843,8 @@ export interface RootRouteChildren {
   ApiCanvasVersionsRoute: typeof ApiCanvasVersionsRoute
   ApiCommandPaletteSearchRoute: typeof ApiCommandPaletteSearchRoute
   ApiGuestSessionRoute: typeof ApiGuestSessionRoute
-  ApiImageHealthRoute: typeof ApiImageHealthRoute
+  ApiImagesIdRoute: typeof ApiImagesIdRoute
+  ApiImagesGenerateRoute: typeof ApiImagesGenerateRoute
   ApiKnowledgeIdRoute: typeof ApiKnowledgeIdRoute
   ApiKnowledgeUploadRoute: typeof ApiKnowledgeUploadRoute
   ApiKnowledge2EntitiesRoute: typeof ApiKnowledge2EntitiesRoute
@@ -2227,13 +2191,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiHealthCenterRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/images': {
-      id: '/api/images'
-      path: '/api/images'
-      fullPath: '/api/images'
-      preLoaderRoute: typeof ApiImagesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/knowledge-graph': {
       id: '/api/knowledge-graph'
       path: '/api/knowledge-graph'
@@ -2563,33 +2520,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiGuestSessionRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/image/health': {
-      id: '/api/image/health'
-      path: '/api/image/health'
-      fullPath: '/api/image/health'
-      preLoaderRoute: typeof ApiImageHealthRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/images/$id': {
       id: '/api/images/$id'
-      path: '/$id'
+      path: '/api/images/$id'
       fullPath: '/api/images/$id'
       preLoaderRoute: typeof ApiImagesIdRouteImport
-      parentRoute: typeof ApiImagesRoute
+      parentRoute: typeof rootRouteImport
     }
-    '/api/images/models': {
-      id: '/api/images/models'
-      path: '/models'
-      fullPath: '/api/images/models'
-      preLoaderRoute: typeof ApiImagesModelsRouteImport
-      parentRoute: typeof ApiImagesRoute
-    }
-    '/api/images/regenerate': {
-      id: '/api/images/regenerate'
-      path: '/regenerate'
-      fullPath: '/api/images/regenerate'
-      preLoaderRoute: typeof ApiImagesRegenerateRouteImport
-      parentRoute: typeof ApiImagesRoute
+    '/api/images/generate': {
+      id: '/api/images/generate'
+      path: '/api/images/generate'
+      fullPath: '/api/images/generate'
+      preLoaderRoute: typeof ApiImagesGenerateRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/knowledge/': {
       id: '/api/knowledge/'
@@ -3135,22 +3078,6 @@ const ApiDeveloperLabRouteWithChildren = ApiDeveloperLabRoute._addFileChildren(
   ApiDeveloperLabRouteChildren,
 )
 
-interface ApiImagesRouteChildren {
-  ApiImagesIdRoute: typeof ApiImagesIdRoute
-  ApiImagesModelsRoute: typeof ApiImagesModelsRoute
-  ApiImagesRegenerateRoute: typeof ApiImagesRegenerateRoute
-}
-
-const ApiImagesRouteChildren: ApiImagesRouteChildren = {
-  ApiImagesIdRoute: ApiImagesIdRoute,
-  ApiImagesModelsRoute: ApiImagesModelsRoute,
-  ApiImagesRegenerateRoute: ApiImagesRegenerateRoute,
-}
-
-const ApiImagesRouteWithChildren = ApiImagesRoute._addFileChildren(
-  ApiImagesRouteChildren,
-)
-
 interface ApiSharesRouteChildren {
   ApiSharesTokenRoute: typeof ApiSharesTokenRoute
 }
@@ -3211,7 +3138,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiGamesRoute: ApiGamesRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiHealthCenterRoute: ApiHealthCenterRoute,
-  ApiImagesRoute: ApiImagesRouteWithChildren,
   ApiKnowledgeGraphRoute: ApiKnowledgeGraphRoute,
   ApiMissionsRoute: ApiMissionsRoute,
   ApiModelsRoute: ApiModelsRoute,
@@ -3237,7 +3163,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCanvasVersionsRoute: ApiCanvasVersionsRoute,
   ApiCommandPaletteSearchRoute: ApiCommandPaletteSearchRoute,
   ApiGuestSessionRoute: ApiGuestSessionRoute,
-  ApiImageHealthRoute: ApiImageHealthRoute,
+  ApiImagesIdRoute: ApiImagesIdRoute,
+  ApiImagesGenerateRoute: ApiImagesGenerateRoute,
   ApiKnowledgeIdRoute: ApiKnowledgeIdRoute,
   ApiKnowledgeUploadRoute: ApiKnowledgeUploadRoute,
   ApiKnowledge2EntitiesRoute: ApiKnowledge2EntitiesRoute,

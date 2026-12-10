@@ -25,7 +25,6 @@ export interface HealthCenterEnvironment {
   openRouterKey: string | undefined;
   openAiKey: string | undefined;
   geminiKey: string | undefined;
-  additionalAiProviderConfigured: boolean;
   tavilyKey: string | undefined;
   gameProviderConfigured: boolean;
   proEnabled: boolean;
@@ -44,8 +43,6 @@ export function readHealthCenterEnvironment(): HealthCenterEnvironment {
   const openRouterKey = readEnvApiKey("OPENROUTER_API_KEY");
   const openAiKey = readEnvApiKey("OPENAI_API_KEY");
   const geminiKey = readEnvApiKey("GEMINI_API_KEY");
-  const cloudflareToken = readEnvApiKey("CLOUDFLARE_API_TOKEN");
-  const cloudflareAccountId = readEnvApiKey("CLOUDFLARE_ACCOUNT_ID");
   const supabaseUrl = process.env.SUPABASE_URL;
   const supabaseKey =
     process.env.SUPABASE_PUBLISHABLE_KEY ??
@@ -57,7 +54,6 @@ export function readHealthCenterEnvironment(): HealthCenterEnvironment {
     openRouterKey,
     openAiKey,
     geminiKey,
-    additionalAiProviderConfigured: Boolean(cloudflareToken && cloudflareAccountId),
     tavilyKey: readEnvApiKey("TAVILY_API_KEY"),
     gameProviderConfigured: Boolean(openRouterKey),
     proEnabled: LORD_PRO_ENABLED,
@@ -261,7 +257,6 @@ async function checkAiProviders(options: {
   const providers = configuredCatalogProviders(options.environment);
   const hasConfiguredProvider =
     providers.length > 0 ||
-    options.environment.additionalAiProviderConfigured ||
     options.environment.gameProviderConfigured;
 
   if (!hasConfiguredProvider) {
@@ -288,7 +283,7 @@ async function checkAiProviders(options: {
     providers.map((provider) => probeCatalog(provider, options.fetcher, options.requestSignal)),
   );
   const reachable = results.filter((result) => result === "healthy").length;
-  if (reachable === results.length && !options.environment.additionalAiProviderConfigured) {
+  if (reachable === results.length) {
     return {
       status: "Healthy",
       summary:

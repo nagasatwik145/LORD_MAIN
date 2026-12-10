@@ -64,7 +64,7 @@ function useAppCommandPalette() {
         <Brain className="h-4 w-4" />,
         "Review saved memories and knowledge sources",
       ),
-      route("Images", "/images", <Image className="h-4 w-4" />, "Open image generation"),
+      route("Images", "/images", <Image className="h-4 w-4" />, "Open image gallery"),
       route("Voice", "/voice", <Mic className="h-4 w-4" />, "Open voice controls"),
       route("Settings", "/settings", <Settings className="h-4 w-4" />, "Manage your preferences"),
       route(

@@ -24,12 +24,34 @@ export interface ImageGenerationMessageData {
 
 export function GeneratedImageMessage({ data }: { data: ImageGenerationMessageData }) {
   const [failedImages, setFailedImages] = useState<Record<number, boolean>>({});
+  const images = (data.images ?? []).filter(
+    (image) => typeof image.url === "string" && image.url.length > 0,
+  );
 
   if (data.status === "running") {
     return (
-      <div className="mt-3 flex min-h-44 w-full max-w-xl items-center justify-center rounded-2xl border border-white/10 bg-white/[0.035] text-sm text-muted-foreground">
-        <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-        Creating your image…
+      <div className="mt-3 w-full max-w-2xl">
+        {images.length > 0 && (
+          <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {images.map((image, index) => (
+              <img
+                key={`${image.url}-${index}`}
+                src={image.url}
+                alt={image.alt || "Generated image"}
+                width={image.width}
+                height={image.height}
+                className="h-auto max-h-[min(70vh,640px)] w-full rounded-2xl border border-white/10 object-contain"
+              />
+            ))}
+          </div>
+        )}
+        <div
+          role="status"
+          className="flex min-h-16 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.035] p-3 text-sm text-muted-foreground"
+        >
+          <LoaderCircle className="mr-2 h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+          {data.message || "Creating your image…"}
+        </div>
       </div>
     );
   }
@@ -46,9 +68,6 @@ export function GeneratedImageMessage({ data }: { data: ImageGenerationMessageDa
     );
   }
 
-  const images = (data.images ?? []).filter(
-    (image) => typeof image.url === "string" && image.url.length > 0,
-  );
   if (!images.length) {
     return (
       <div role="status" className="mt-3 text-sm text-muted-foreground">

@@ -1,5 +1,4 @@
 import {
-  Image as ImageIcon,
   PenTool,
   Globe,
   Code2,
@@ -8,6 +7,7 @@ import {
   FileText,
   Languages,
   Calendar,
+  ImagePlus,
   type LucideIcon,
 } from "lucide-react";
 import type { ToolId } from "./types";
@@ -20,12 +20,6 @@ export interface ToolDef {
 }
 
 export const TOOLS: ToolDef[] = [
-  {
-    id: "create-image",
-    label: "Create Image",
-    description: "Generate visuals from a prompt",
-    icon: ImageIcon,
-  },
   {
     id: "canvas",
     label: "Canvas",
@@ -73,6 +67,12 @@ export const TOOLS: ToolDef[] = [
     label: "Calendar",
     description: "Create and manage calendar events",
     icon: Calendar,
+  },
+  {
+    id: "image-generation",
+    label: "Create image",
+    description: "Generate or edit an image from a prompt",
+    icon: ImagePlus,
   },
 ];
 

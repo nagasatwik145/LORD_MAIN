@@ -3,7 +3,6 @@ import { z } from "zod";
 import { requireSupabaseRequestAuth } from "@/integrations/supabase/auth-middleware";
 import { runLordText } from "@/lib/lord/llm";
 import { generateGameSpec } from "@/lib/games/game-generation.server";
-import { generateImage, persistImages } from "@/lib/ai/image";
 import {
   buildDeliverablePrompt,
   cleanGeneratedSource,
@@ -488,38 +487,6 @@ async function generateArtifact(
       );
       content = JSON.stringify(game, null, 2);
       generationModel = process.env.LORD_GAME_MODEL ?? null;
-    } else if (kind === "image") {
-      const result = await generateImage({
-        prompt: `${spec.name}. ${spec.summary} Visual direction: ${spec.design}. Project goal: ${bundle.studio.goal}`,
-        count: 1,
-        profile: "illustration",
-        projectId,
-      });
-      const persisted = await persistImages(result, {
-        supabase: db,
-        userId,
-        projectId,
-      });
-      if (!persisted.persisted || !persisted.imageUrls[0]) {
-        throw new Error(persisted.error ?? "The generated image could not be saved.");
-      }
-      content = persisted.imageUrls[0];
-      generationModel = result.model;
-      const mimeType = /^data:(image\/(?:png|jpeg|webp));base64,/.exec(result.images[0])?.[1];
-      if (!mimeType) throw new Error("The image provider returned an unsupported image format.");
-      const extension = mimeType === "image/jpeg" ? "jpg" : mimeType.slice("image/".length);
-      const { error: imageTypeError } = await db
-        .from("lord_studio_artifacts")
-        .update({
-          mime_type: mimeType,
-          file_name: `project-image.${extension}`,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", artifact.id)
-        .eq("project_id", projectId)
-        .eq("user_id", userId)
-        .eq("status", "generating");
-      if (imageTypeError) throw imageTypeError;
     } else {
       const completion = await runLordText({
         system: SYSTEM_DELIVERABLE,
@@ -678,11 +645,11 @@ export const Route = createFileRoute("/api/anything-studio")({
               );
             }
             const kind = artifact.kind as StudioDeliverableType;
-            if (kind === "image") {
+            if (artifact.kind === "image") {
               return responseError(
                 409,
-                "IMAGE_REGENERATION_ONLY",
-                "Image assets can only be changed through the configured image generator.",
+                "UNSUPPORTED_DELIVERABLE",
+                "Saved image assets are read-only.",
               );
             }
             const validation = validateStudioArtifact(kind, studioInput.content);

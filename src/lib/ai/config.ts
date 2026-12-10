@@ -5,6 +5,11 @@ export interface AIConfig {
   openRouterApiKey: string;
 }
 
+export interface ChatAIConfig {
+  openRouterApiKey?: string;
+  groqApiKey?: string;
+}
+
 export class AIConfigurationError extends Error {
   constructor(message: string) {
     super(message);
@@ -21,4 +26,13 @@ export function getAIConfig(): AIConfig {
   return {
     openRouterApiKey: apiKey,
   };
+}
+
+export function getChatAIConfig(): ChatAIConfig {
+  const openRouterApiKey = readEnvApiKey(PROVIDER_CONFIG.openrouter.apiKeyEnv);
+  const groqApiKey = readEnvApiKey("GROQ_API_KEY");
+  if (!openRouterApiKey && !groqApiKey) {
+    throw new AIConfigurationError("No chat provider API key is configured.");
+  }
+  return { openRouterApiKey, groqApiKey };
 }

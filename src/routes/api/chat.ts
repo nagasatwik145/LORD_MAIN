@@ -4,11 +4,9 @@ import { requireSupabaseRequestAuth } from "@/integrations/supabase/auth-middlew
 import { streamChat, isAIConfigurationError, isOpenRouterError } from "@/lib/ai/gateway";
 import { OpenRouterError } from "@/lib/ai/errors";
 import { preferAvailableModels } from "@/lib/ai/model-availability";
-import { orderChatModelCandidates } from "@/lib/ai/chat-model-selection";
 import { apiErrorResponse } from "@/lib/api-error";
 import { buildChatContextMessages } from "./chat/-context";
 import {
-  CHAT_MODEL_MAP,
   classifyTask,
   buildRouteDecision,
   getModeCandidates,
@@ -25,9 +23,10 @@ import {
   type WebSource,
 } from "@/lib/ai/web-sources";
 import { hasProEntitlement } from "@/lib/billing/entitlements.server";
-import { FREE_CHAT_MODEL_IDS, isFreeChatModel } from "@/lib/ai/chat-model-catalog";
 import { getAllServerChatModels } from "@/lib/ai/chat-model-catalog.server";
+import { orderChatModelCandidates } from "@/lib/ai/chat-model-selection";
 import { readEnvApiKey } from "@/lib/env.server";
+import { GROQ_CHAT_MODEL_ID } from "@/lib/ai/groq-client";
 import { canUseFastReply } from "@/lib/ai/fast-reply-access";
 import { isModelAvailable } from "@/lib/ai/model-availability";
 import {
@@ -132,7 +131,6 @@ export const Route = createFileRoute("/api/chat")({
             event: "chat_request_validated",
             requestId,
             mode: parsed.data.mode ?? "balanced",
-            modelId: parsed.data.modelId ?? null,
             bodyShape: summarizeRequestBody(parsed.data),
           }),
         );
@@ -200,46 +198,55 @@ export const Route = createFileRoute("/api/chat")({
             );
           }
           const openrouterApiKey = readEnvApiKey("OPENROUTER_API_KEY");
-          const allServerModels = await getAllServerChatModels(openrouterApiKey);
+          const groqApiKey = readEnvApiKey("GROQ_API_KEY");
+          if (parsed.data.modelId && !openrouterApiKey) {
+            return apiErrorResponse(
+              503,
+              "AI_NOT_CONFIGURED",
+              "OpenRouter is required for the selected model but is not configured.",
+              requestId,
+            );
+          }
+          if (!openrouterApiKey && !groqApiKey) {
+            return apiErrorResponse(
+              503,
+              "AI_NOT_CONFIGURED",
+              "No chat provider is configured on this deployment.",
+              requestId,
+            );
+          }
+          const allServerModels = openrouterApiKey
+            ? await getAllServerChatModels(openrouterApiKey)
+            : [];
           const serverModelMap = new Map(allServerModels.map((m) => [m.id, m]));
-
-          const requestedModelId = parsed.data.modelId;
-          const requestedModel = requestedModelId
-            ? serverModelMap.get(requestedModelId)
+          const requestedModel = parsed.data.modelId
+            ? serverModelMap.get(parsed.data.modelId)
             : undefined;
-
+          if (parsed.data.modelId && (!requestedModel || !requestedModel.enabled)) {
+            return apiErrorResponse(
+              400,
+              "INVALID_REQUEST",
+              "The selected model is not available for chat.",
+              requestId,
+            );
+          }
+          if (requestedModel?.proOnly && !isPro) {
+            return apiErrorResponse(
+              403,
+              "PRO_REQUIRED",
+              "This model is available to LORD Pro subscribers.",
+              requestId,
+            );
+          }
           if (
-            requestedModelId &&
-            (!requestedModel || !requestedModel.enabled || requestedModel.provider !== "openrouter")
+            requestedModel &&
+            hasMultimodal &&
+            (!requestedModel.supportsVision || requestedModel.maxImagesPerRequest < imageCount)
           ) {
             return apiErrorResponse(
               400,
               "INVALID_REQUEST",
-              "That model is not in the configured chat model registry.",
-              requestId,
-            );
-          }
-          if (requestedModelId && !isPro && requestedModel?.proOnly) {
-            return apiErrorResponse(
-              403,
-              "PRO_REQUIRED",
-              "LORD Pro is required to use this AI model.",
-              requestId,
-            );
-          }
-          if (!openrouterApiKey) {
-            return apiErrorResponse(
-              503,
-              "AI_NOT_CONFIGURED",
-              "OpenRouter is not configured on this deployment.",
-              requestId,
-            );
-          }
-          if (requestedModel && hasMultimodal && !requestedModel.supportsVision) {
-            return apiErrorResponse(
-              400,
-              "INVALID_REQUEST",
-              "The selected model does not support image or PDF attachments. Choose a model marked Vision.",
+              "The selected model does not support the attached images or files.",
               requestId,
             );
           }
@@ -252,57 +259,39 @@ export const Route = createFileRoute("/api/chat")({
                   model.provider === "openrouter" &&
                   (isPro || !model.proOnly) &&
                   (!hasMultimodal ||
-                    (model.supportsVision &&
-                      model.maxImagesPerRequest >= imageCount)),
+                    (model.supportsVision && model.maxImagesPerRequest >= imageCount)),
               )
               .map((model) => model.id),
           );
           const freeRoute =
             isPro || hasMultimodal ? null : buildRouteDecision(lastUserText || "general", mode);
-          const rankedModelCandidates = requestedModelId
-            ? getModeCandidates(mode, requestedModelId)
+          const rankedModelCandidates = isPro
+            ? getModeCandidates(mode)
                 .filter((candidate) => allowedModelIds.has(candidate.modelId))
                 .map((candidate) => candidate.modelId)
-            : isPro
-              ? getModeCandidates(mode)
-                  .filter((candidate) => allowedModelIds.has(candidate.modelId))
-                  .map((candidate) => candidate.modelId)
-              : hasMultimodal
-                ? [...allowedModelIds]
-                : (() => {
-                    const routedFreeCandidates = (freeRoute?.candidates ?? []).filter((modelId) =>
-                      allowedModelIds.has(modelId),
-                    );
-                    const fallbackFreeIds = allServerModels
-                      .filter((m) => !m.proOnly && m.enabled)
-                      .map((m) => m.id);
-                    return routedFreeCandidates.length > 0
-                      ? routedFreeCandidates
-                      : fallbackFreeIds.filter((modelId) => allowedModelIds.has(modelId));
-                  })();
-
-          if (parsed.data.context?.fastReply) {
-            rankedModelCandidates.sort((left, right) => {
-              if (left === requestedModelId) return -1;
-              if (right === requestedModelId) return 1;
-              return 0;
-            });
-          }
-
-          // An explicit model choice is a contract with the user. Do not turn
-          // a provider failure for that model into an implicit model switch.
-          // Automatic fallback remains available for routed (non-explicit)
-          // requests, where every candidate is already filtered by entitlement
-          // and attachment capability.
-          const fallbackRankedModelCandidates = requestedModelId
-            ? [requestedModelId]
-            : rankedModelCandidates;
+            : hasMultimodal
+              ? [...allowedModelIds]
+              : (() => {
+                  const routedFreeCandidates = (freeRoute?.candidates ?? []).filter((modelId) =>
+                    allowedModelIds.has(modelId),
+                  );
+                  const fallbackFreeIds = allServerModels
+                    .filter((m) => !m.proOnly && m.enabled)
+                    .map((m) => m.id);
+                  return routedFreeCandidates.length > 0
+                    ? routedFreeCandidates
+                    : fallbackFreeIds.filter((modelId) => allowedModelIds.has(modelId));
+                })();
           const availableFallbackIds = preferAvailableModels(
-            fallbackRankedModelCandidates
-              .filter((modelId) => modelId !== requestedModelId)
-              .map((modelId) => ({ modelId })),
+            rankedModelCandidates.map((modelId) => ({ modelId })),
           ).map(({ modelId }) => modelId);
-          const modelCandidates = orderChatModelCandidates(requestedModelId, availableFallbackIds);
+          const fallbackIds = [
+            ...availableFallbackIds,
+            ...(groqApiKey && !hasMultimodal ? [GROQ_CHAT_MODEL_ID] : []),
+          ];
+          const modelCandidates = parsed.data.modelId
+            ? orderChatModelCandidates(parsed.data.modelId, fallbackIds)
+            : fallbackIds;
 
           console.info(
             JSON.stringify({
@@ -330,10 +319,11 @@ export const Route = createFileRoute("/api/chat")({
           const selectedCandidates = modelCandidates;
           const contextLimit = Math.min(
             ...selectedCandidates.map(
-              (modelId) => serverModelMap.get(modelId)?.maxContextTokens ?? 8192,
+              (modelId) =>
+                serverModelMap.get(modelId)?.maxContextTokens ??
+                (modelId.startsWith("groq/") ? 32768 : 8192),
             ),
           );
-          const selectedModel = serverModelMap.get(selectedCandidates[0]);
           const context = parsed.data.context;
           const wantsRealityCheck = context?.realityCheck === true;
           const shouldSearchWeb =
@@ -457,18 +447,14 @@ export const Route = createFileRoute("/api/chat")({
               projectId: context?.projectId,
               mode,
               task: taskType,
-              provider: selectedModel?.provider ?? "openrouter",
             },
           });
 
-          if (wantsCouncil) {
+          if (wantsCouncil && openrouterApiKey) {
             const modelIds = allServerModels
               .filter((model) => model.enabled && model.provider === "openrouter")
               .map((model) => model.id);
-            const health = await getCouncilProviderHealth(
-              openrouterApiKey,
-              modelIds,
-            );
+            const health = await getCouncilProviderHealth(openrouterApiKey, modelIds);
             const availableIds = health.ok
               ? health.modelIds.filter((modelId) => isModelAvailable(modelId))
               : [];
@@ -482,14 +468,12 @@ export const Route = createFileRoute("/api/chat")({
                   );
                 })
               : availableIds.filter(
-                  (modelId) =>
-                    (serverModelMap.get(modelId)?.maxContextTokens ?? 0) >= contextLimit,
+                  (modelId) => (serverModelMap.get(modelId)?.maxContextTokens ?? 0) >= contextLimit,
                 );
             let councilModels = selectCouncilModels(
               councilEligibleIds,
               isPro,
               taskType,
-              requestedModelId,
               councilLimits.maxParallelRequests,
             );
             const simpleTask = isSimpleCouncilTask(lastUserText, taskType);

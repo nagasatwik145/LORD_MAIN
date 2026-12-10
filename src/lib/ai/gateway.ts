@@ -1,6 +1,7 @@
 import { createUIMessageStream, createUIMessageStreamResponse } from "ai";
-import { getAIConfig, AIConfigurationError } from "./config";
+import { getChatAIConfig, AIConfigurationError } from "./config";
 import { OpenRouterClient } from "./client";
+import { GroqClient } from "./groq-client";
 import { normalizeOpenRouterError, OpenRouterError } from "./errors";
 import { recordModelAttempt } from "./model-availability";
 import { createLordError } from "../lord-error";
@@ -44,10 +45,12 @@ export function streamChat(
     hasImages,
   });
 
-  let client: OpenRouterClient;
+  let openRouterClient: OpenRouterClient | undefined;
+  let groqClient: GroqClient | undefined;
   try {
-    const config = getAIConfig();
-    client = new OpenRouterClient(config.openRouterApiKey);
+    const config = getChatAIConfig();
+    if (config.openRouterApiKey) openRouterClient = new OpenRouterClient(config.openRouterApiKey);
+    if (config.groqApiKey) groqClient = new GroqClient(config.groqApiKey);
   } catch (error) {
     const message =
       error instanceof AIConfigurationError
@@ -64,6 +67,7 @@ export function streamChat(
   }
 
   let lastAttemptedModel = models[0];
+  let activeClient: OpenRouterClient | GroqClient | undefined;
   const stream = createUIMessageStream({
     execute: async ({ writer }) => {
       const messageId = crypto.randomUUID();
@@ -76,17 +80,24 @@ export function streamChat(
 
       try {
         let completed = false;
-        for (const [index, modelId] of models.entries()) {
+        for (let index = 0; index < models.length; index += 1) {
+          const modelId = models[index];
           activeModel = modelId;
           lastAttemptedModel = modelId;
           const attempt = createModelAttemptSignal(signal, 25_000);
           let attemptEmittedText = false;
           let attemptReasoning = "";
           const attemptStartedAt = Date.now();
+          const provider = providerForModel(modelId);
+          const client = provider === "groq" ? groqClient : openRouterClient;
+          if (!client) {
+            throw new AIConfigurationError(`${provider} chat is not configured.`);
+          }
+          activeClient = client;
           console.info("Model attempt started", { requestId, model: modelId, attempt: index + 1 });
           try {
             for await (const event of client.streamChatEvents(
-              addActiveModelMetadata(messages, modelId),
+              messages,
               modelId,
               attempt.signal,
               maxTokens,
@@ -119,6 +130,13 @@ export function streamChat(
           } catch (error) {
             const normalized = normalizeOpenRouterError(error);
             recordModelAttempt(modelId, { success: false, status: normalized.status });
+            const providerFallbackIndex =
+              normalized.kind === "invalid_api_key" || normalized.kind === "insufficient_credits"
+                ? models.findIndex(
+                    (candidate, candidateIndex) =>
+                      candidateIndex > index && providerForModel(candidate) !== provider,
+                  )
+                : -1;
             const canRetry =
               !emittedText &&
               !signal?.aborted &&
@@ -132,13 +150,15 @@ export function streamChat(
                 // Upstream model removal/disablement should fall through to
                 // the next already-eligible candidate.
                 normalized.kind === "unsupported_model" ||
-                normalized.kind === "request");
+                normalized.kind === "request" ||
+                providerFallbackIndex >= 0);
             if (!canRetry) throw error;
             console.warn("Model attempt failed", {
               requestId,
               model: modelId,
-              nextModel: models[index + 1],
-              provider: "openrouter",
+              nextModel:
+                providerFallbackIndex >= 0 ? models[providerFallbackIndex] : models[index + 1],
+              provider,
               category: normalized.kind,
               providerCode: normalized.providerCode,
               status: normalized.status,
@@ -147,6 +167,7 @@ export function streamChat(
               durationMs: Date.now() - attemptStartedAt,
               willRetry: canRetry,
             });
+            if (providerFallbackIndex > index + 1) index = providerFallbackIndex - 1;
             if (canRetry) {
               const delayMs = boundedRetryDelay(normalized, index);
               if (delayMs > 0) await waitForRetry(delayMs, signal);
@@ -164,7 +185,8 @@ export function streamChat(
             try {
               const verifierSignal = createModelAttemptSignal(signal, 12_000);
               try {
-                const verifierText = await client.completeChat(
+                if (!activeClient) throw new AIConfigurationError("No chat provider is active.");
+                const verifierText = await activeClient.completeChat(
                   [
                     {
                       role: "system",
@@ -247,12 +269,14 @@ export function streamChat(
         status = "error";
         writer.write({
           type: "error",
-          errorText: JSON.stringify(toLordError(normalized, activeModel, requestId)),
+          errorText: JSON.stringify(
+            toLordError(normalized, activeModel, requestId, providerForModel(activeModel)),
+          ),
         });
         console.error("Model request error", {
           requestId,
           model: activeModel,
-          provider: "openrouter",
+          provider: providerForModel(activeModel),
           category: normalized.kind,
           providerCode: normalized.providerCode,
           status: normalized.status,
@@ -268,29 +292,25 @@ export function streamChat(
       }
     },
     onError: (error) =>
-      JSON.stringify(toLordError(normalizeOpenRouterError(error), lastAttemptedModel, requestId)),
+      JSON.stringify(
+        toLordError(
+          normalizeOpenRouterError(error),
+          lastAttemptedModel,
+          requestId,
+          providerForModel(lastAttemptedModel),
+        ),
+      ),
   });
 
   return createUIMessageStreamResponse({ stream });
 }
 
-function addActiveModelMetadata(messages: readonly ChatMessage[], modelId: string): ChatMessage[] {
-  const metadata = [
-    "ACTIVE MODEL METADATA FOR THIS RESPONSE (trusted deployment data):",
-    `Serving provider: OpenRouter. Selected model ID for this attempt: ${JSON.stringify(modelId)}.`,
-    "Use this only to answer a direct question about the model serving the current response. The serving provider is not necessarily the model creator.",
-  ].join("\n");
-  const result = messages.map((message) => ({ ...message }));
-  const systemIndex = result.findIndex((message) => message.role === "system");
-  if (systemIndex < 0) return [{ role: "system", content: metadata }, ...result];
-  result[systemIndex] = {
-    ...result[systemIndex],
-    content: `${result[systemIndex].content}\n\n${metadata}`,
-  };
-  return result;
-}
-
-function toLordError(error: OpenRouterError, model: string, requestId: string) {
+function toLordError(
+  error: OpenRouterError,
+  model: string,
+  requestId: string,
+  provider: "groq" | "openrouter",
+) {
   const code =
     error.kind === "invalid_api_key"
       ? "AI_AUTH_ERROR"
@@ -309,13 +329,17 @@ function toLordError(error: OpenRouterError, model: string, requestId: string) {
                   : "AI_PROVIDER_UNAVAILABLE";
   return createLordError({
     code,
-    provider: "openrouter",
+    provider,
     model,
     message: error.message,
     recoverable: error.kind !== "invalid_api_key" && error.kind !== "missing_api_key",
     requestId,
     retryAfterMs: error.retryAfterMs,
   });
+}
+
+function providerForModel(modelId: string): "groq" | "openrouter" {
+  return modelId.startsWith("groq/") ? "groq" : "openrouter";
 }
 
 function boundedRetryDelay(error: OpenRouterError, attempt: number): number {

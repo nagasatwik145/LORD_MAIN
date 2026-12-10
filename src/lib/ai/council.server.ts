@@ -167,7 +167,6 @@ export function selectCouncilModels(
   availableModelIds: readonly string[],
   isPro: boolean,
   taskType: TaskType,
-  requestedModelId?: string,
   maxModels = 3,
 ): ChatModelEntry[] {
   const candidates = availableModelIds
@@ -183,8 +182,6 @@ export function selectCouncilModels(
   const unique = [...new Map(candidates.map((model) => [model.id, model])).values()];
   return unique
     .sort((left, right) => {
-      if (left.id === requestedModelId) return -1;
-      if (right.id === requestedModelId) return 1;
       return roleScore(right, taskType) - roleScore(left, taskType);
     })
     .slice(0, Math.max(1, Math.min(3, maxModels)));

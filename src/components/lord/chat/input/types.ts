@@ -10,7 +10,6 @@ export interface Attachment {
 }
 
 export type ToolId =
-  | "create-image"
   | "canvas"
   | "web-search"
   | "code-mode"
@@ -18,7 +17,8 @@ export type ToolId =
   | "flashcards"
   | "summarize"
   | "translate"
-  | "calendar";
+  | "calendar"
+  | "image-generation";
 
 export interface ChatSubmitPayload {
   text: string;

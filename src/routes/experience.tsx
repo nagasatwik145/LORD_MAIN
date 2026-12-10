@@ -19,7 +19,7 @@ import {
   LockKeyhole,
   BarChart3,
   Bell,
-  Image as ImageIcon,
+  Image,
   MessageSquareText,
   Network,
   NotebookTabs,
@@ -480,11 +480,10 @@ export function FeatureBentoGrid() {
       href: "/command-center",
     },
     {
-      icon: ImageIcon,
-      tag: "IMAGINE",
-      title: "Image Generation",
-      description:
-        "Create prompt-based images and review them in the gallery when a provider is configured.",
+      icon: Image,
+      tag: "GALLERY",
+      title: "Image Gallery",
+      description: "Review images saved from previous conversations.",
       href: "/images",
     },
     {

@@ -3,11 +3,28 @@
 import { CHAT_REGISTRY, PROVIDER_REGISTRY } from "@/config/lord-config";
 import { fetchOpenRouterCatalog, type DiscoveredModel } from "./openrouter-discovery.server";
 import { isModelAvailable, getModelRuntimeStatus } from "./model-availability";
+import { OPENROUTER_CHAT_MODEL_OPTIONS } from "./openrouter-models";
 
 const CATALOG_CACHE_MS = 15 * 60_000; // 15 minutes
 const REFRESH_COOLDOWN_MS = 30_000;
 
 const DEFAULT_FALLBACK_FREE_MODELS: DiscoveredModel[] = [
+  {
+    id: "meta/muse-ember-1.1:free",
+    name: "Muse Ember 1.1",
+    provider: "meta",
+    providerLabel: "Meta",
+    contextLength: 1_048_576,
+    supportsVision: true,
+    supportsReasoning: true,
+    coding: true,
+    isFree: true,
+    pricing: { prompt: 0, completion: 0, request: 0, image: 0 },
+    inputModalities: ["text", "image"],
+    outputModalities: ["text"],
+    capabilities: "Vision · Reasoning · Coding · up to 1049K context",
+    discoveredAt: Date.now(),
+  },
   {
     id: "baidu/ernie-5.5-flash:free",
     name: "Baidu ERNIE 5.5 Flash",
@@ -168,7 +185,7 @@ export async function getAllServerChatModels(apiKey?: string): Promise<UnifiedCh
     discoveredMap.set(m.id, {
       id: m.id,
       label: m.name,
-      provider: m.provider,
+      provider: "openrouter",
       providerLabel: m.providerLabel,
       enabled: true,
       proOnly: false,
@@ -207,6 +224,24 @@ export async function getAllServerChatModels(apiKey?: string): Promise<UnifiedCh
           .join(" · "),
       });
     }
+  }
+
+  for (const model of OPENROUTER_CHAT_MODEL_OPTIONS) {
+    if (discoveredMap.has(model.id)) continue;
+    discoveredMap.set(model.id, {
+      id: model.id,
+      label: model.label,
+      provider: "openrouter",
+      providerLabel: PROVIDER_REGISTRY.openrouter.label,
+      enabled: true,
+      proOnly: model.access === "pro",
+      supportsVision: model.supportsVision,
+      supportsReasoning: model.id === "meta/muse-ember-1.1:free",
+      coding: model.id === "meta/muse-ember-1.1:free",
+      maxContextTokens: model.maxContextTokens,
+      maxImagesPerRequest: model.supportsVision ? 4 : 0,
+      capabilities: model.supportsVision ? "Vision" : "Text",
+    });
   }
 
   return [...discoveredMap.values()];

@@ -1,32 +1,4 @@
-// Image Service — the single client-side facade the UI talks to.
-//
-// The frontend NEVER calls Cloudflare directly. It goes through this service →
-// `/api/images` (server gateway) → the Cloudflare-only pipeline. Cloudflare is
-// the only image provider LORD ships, so this facade exposes a single provider.
-
 import { supabase } from "@/integrations/supabase/client";
-import { authenticatedFetch } from "@/lib/authenticated-fetch";
-import type {
-  ImageGenerationSuccessBody,
-  ImageModelsBody,
-  ImagePromptProfile,
-} from "@/lib/ai/image";
-
-export interface GenerateImageServiceParams {
-  prompt: string;
-  negativePrompt?: string;
-  aspectRatio?: string;
-  width?: number;
-  height?: number;
-  count?: number;
-  seed?: number;
-  model?: string;
-  quality?: "fast" | "balanced" | "high";
-  enhancePrompt?: boolean;
-  profile?: ImagePromptProfile;
-  conversationId?: string | null;
-  projectId?: string | null;
-}
 
 /** A gallery record as stored in the `generated_images` table. */
 export interface ImageRecord {
@@ -36,7 +8,6 @@ export interface ImageRecord {
   revised_prompt: string | null;
   negative_prompt: string | null;
   model: string;
-  provider: string;
   width: number | null;
   height: number | null;
   aspect_ratio: string | null;
@@ -47,59 +18,7 @@ export interface ImageRecord {
   project_id?: string | null;
 }
 
-export type GenerateImageResult = ImageGenerationSuccessBody & {
-  /** True when the gallery schema was missing and the image could not be saved. */
-  persistenceWarning: boolean;
-};
-
-async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const res = await authenticatedFetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json();
-  if (!res.ok || data.success === false) {
-    const err = new Error(data?.error ?? "Image generation failed.") as Error & {
-      code?: string;
-      hint?: string;
-      recoverable?: boolean;
-    };
-    err.code = data?.code;
-    err.hint = data?.hint;
-    err.recoverable = data?.recoverable;
-    throw err;
-  }
-  return data as T;
-}
-
 export const ImageService = {
-  async generateImage(params: GenerateImageServiceParams): Promise<GenerateImageResult> {
-    const body = await postJson<ImageGenerationSuccessBody>("/api/images", params);
-    return { ...body, persistenceWarning: !body.persisted };
-  },
-
-  async getModels(): Promise<ImageModelsBody> {
-    const res = await authenticatedFetch("/api/images/models", { method: "GET" });
-    const data = await res.json();
-    if (!res.ok || data.success === false) {
-      throw new Error(data?.error ?? "Could not load image models.");
-    }
-    return data as ImageModelsBody;
-  },
-
-  async regenerateImage(
-    id: string,
-    extra?: { conversationId?: string | null; projectId?: string | null },
-  ) {
-    const body = await postJson<ImageGenerationSuccessBody>("/api/images/regenerate", {
-      id,
-      conversationId: extra?.conversationId ?? null,
-      projectId: extra?.projectId ?? null,
-    });
-    return { ...body, persistenceWarning: !body.persisted } as GenerateImageResult;
-  },
-
   async getHistory(limit = 100): Promise<ImageRecord[]> {
     const { data, error } = await supabase
       .from("generated_images")
@@ -111,6 +30,17 @@ export const ImageService = {
   },
 
   async deleteImage(id: string): Promise<void> {
+    const { data: image, error: lookupError } = await supabase
+      .from("generated_images")
+      .select("image_url")
+      .eq("id", id)
+      .maybeSingle();
+    if (lookupError) throw lookupError;
+    const storagePath = image?.image_url ? getImageStoragePath(image.image_url) : null;
+    if (storagePath) {
+      const { error: storageError } = await supabase.storage.from("images").remove([storagePath]);
+      if (storageError) throw storageError;
+    }
     const { error } = await supabase.from("generated_images").delete().eq("id", id);
     if (error) throw error;
   },
@@ -138,3 +68,25 @@ export const ImageService = {
     a.click();
   },
 };
+
+function getImageStoragePath(imageUrl: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(imageUrl);
+  } catch {
+    return null;
+  }
+  const marker = "/storage/v1/object/public/images/";
+  const markerIndex = url.pathname.indexOf(marker);
+  if (markerIndex < 0) return null;
+  let path: string;
+  try {
+    path = decodeURIComponent(url.pathname.slice(markerIndex + marker.length));
+  } catch {
+    throw new Error("Generated image URL has an invalid storage path.");
+  }
+  if (!path || path.split("/").includes("..")) {
+    throw new Error("Generated image URL has an invalid storage path.");
+  }
+  return path;
+}
