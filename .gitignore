@@ -42,3 +42,5 @@ public/game-export/three-runtime.js
 
 # Supabase CLI temporary files
 supabase/.temp/
+
+.gradle/
