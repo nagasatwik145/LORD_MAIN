@@ -4,11 +4,7 @@ import { z } from "zod";
 // SECTION 1 — Core Types
 // ===========================================================================
 
-export const PROVIDER_NAMES = Object.freeze([
-  "openrouter",
-  "gemini",
-  "openai",
-] as const);
+export const PROVIDER_NAMES = Object.freeze(["openrouter", "gemini", "openai"] as const);
 
 export type ProviderName = (typeof PROVIDER_NAMES)[number];
 
@@ -620,7 +616,6 @@ const MODEL_REGISTRY_DEFINITIONS: readonly ModelDefinition[] = Object.freeze([
   ),
   defineInactivePricedChatModel("openai/gpt-4o-mini", "GPT-4o Mini", "openai", 53, 0.15, 0.6),
   defineInactivePricedChatModel("openai/gpt-4o", "GPT-4o", "openai", 54, 2.5, 10),
-
 ]);
 
 // ===========================================================================

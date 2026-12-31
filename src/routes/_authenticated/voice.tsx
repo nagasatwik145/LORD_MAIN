@@ -94,6 +94,7 @@ function VoicePage() {
     messages,
     activeConversationId,
     voiceOutputEnabled,
+    speechOutputSource,
     voiceOutputSupported,
     saveVoicePreferences,
     startTapToTalk,
@@ -431,7 +432,11 @@ function VoicePage() {
             {status}
           </p>
           <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.18em] text-muted-foreground">
-            "LORD CUSTOM VOICE · Fish Audio"
+            {speechOutputSource === "browser"
+              ? "Browser fallback · system voice (Fish Audio unavailable)"
+              : speechOutputSource === "fish-audio"
+                ? "Selected Voice Studio voice · Fish Audio"
+                : "Spoken replies use your selected Voice Studio voice when available"}
           </p>
           {state === "disabled" && (
             <p className="mt-2 max-w-md text-xs leading-relaxed text-muted-foreground">

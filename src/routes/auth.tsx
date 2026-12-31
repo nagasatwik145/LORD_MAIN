@@ -19,9 +19,10 @@ type Mode = "signin" | "signup" | "forgot";
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
-  validateSearch: (search: Record<string, unknown>) => ({
-    oauth: search.oauth === "cancelled" || search.oauth === "failed" ? search.oauth : undefined,
-  }),
+  validateSearch: (search: Record<string, unknown>): { oauth?: "cancelled" | "failed" } => {
+    const oauth = search.oauth;
+    return oauth === "cancelled" || oauth === "failed" ? { oauth } : {};
+  },
   beforeLoad: async () => {
     const { data } = await supabase.auth.getSession();
     if (data.session?.user) {

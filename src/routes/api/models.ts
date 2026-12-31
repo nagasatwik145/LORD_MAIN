@@ -1,6 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { CHAT_REGISTRY, PROVIDER_REGISTRY } from "@/config/lord-config";
-import { getCachedOrFetchCatalog, getLastCatalogRefreshTimestamp } from "@/lib/ai/chat-model-catalog.server";
+import {
+  getCachedOrFetchCatalog,
+  getLastCatalogRefreshTimestamp,
+} from "@/lib/ai/chat-model-catalog.server";
 import { isModelAvailable, getModelRuntimeStatus } from "@/lib/ai/model-availability";
 import { readEnvApiKey } from "@/lib/env.server";
 import { requireSupabaseRequestAuth } from "@/integrations/supabase/auth-middleware";
@@ -58,7 +61,10 @@ export const Route = createFileRoute("/api/models")({
 
         const liveCatalogItems = discoveredFreeModels.map((m) => {
           const runtimeStatus = getModelRuntimeStatus(m.id);
-          const available = isModelAvailable(m.id) && runtimeStatus !== "quota_exhausted" && runtimeStatus !== "payment_required";
+          const available =
+            isModelAvailable(m.id) &&
+            runtimeStatus !== "quota_exhausted" &&
+            runtimeStatus !== "payment_required";
           return {
             id: m.id,
             label: m.name,
@@ -106,9 +112,7 @@ export const Route = createFileRoute("/api/models")({
         const registeredIds = new Set(CHAT_REGISTRY.map((model) => model.id));
         const selectableModelItems = OPENROUTER_CHAT_MODEL_OPTIONS.filter(
           (model) =>
-            model.access === "pro" &&
-            !discoveredIds.has(model.id) &&
-            !registeredIds.has(model.id),
+            model.access === "pro" && !discoveredIds.has(model.id) && !registeredIds.has(model.id),
         ).map((model) => {
           const runtimeStatus = getModelRuntimeStatus(model.id);
           const available = isModelAvailable(model.id);

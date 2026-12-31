@@ -54,9 +54,11 @@ import {
 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { authenticatedFetch } from "@/lib/authenticated-fetch";
+import { selectedVoiceIdFromSettings, withSelectedVoiceId } from "@/lib/voice/selection";
+import { requestVoicePreview } from "@/lib/voice/voice-preview";
 import { toast } from "sonner";
 import { useWakeWord } from "@/components/lord/WakeWordProvider";
-import { FISH_VOICES, LORD_DEFAULT_VOICE_ID } from "@/lib/voice/fish-voice-catalog";
+import { FISH_VOICES } from "@/lib/voice/fish-voice-catalog";
 import { DEFAULT_VOICE_RATE } from "@/lib/voice/preferences";
 import {
   VOICE_RECOGNITION_LANGUAGES,
@@ -283,7 +285,7 @@ function SettingsPage() {
   const [defaultMode, setDefaultMode] = useState("balanced");
   const [voiceRate, setVoiceRate] = useState(DEFAULT_VOICE_RATE);
   const [autoSpeak, setAutoSpeak] = useState(true);
-  const [voiceId, setVoiceId] = useState<string>(LORD_DEFAULT_VOICE_ID);
+  const voiceId = selectedVoiceIdFromSettings(data);
   const [loadingPreviewVoiceId, setLoadingPreviewVoiceId] = useState<string | null>(null);
   const [playingPreviewVoiceId, setPlayingPreviewVoiceId] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<{ voiceId: string; message: string } | null>(
@@ -296,6 +298,7 @@ function SettingsPage() {
   const [theme, setTheme] = useState("dark");
   const wake = useWakeWord();
   const [voicePreferenceError, setVoicePreferenceError] = useState("");
+  const [voiceSelectionError, setVoiceSelectionError] = useState("");
   const [voicePreferenceSaved, setVoicePreferenceSaved] = useState(false);
   const [savingVoicePreferences, setSavingVoicePreferences] = useState(false);
   const [recognitionLanguage, setRecognitionLanguage] = useState("system");
@@ -320,15 +323,9 @@ function SettingsPage() {
       notifications_enabled: boolean;
       theme: string;
     };
-    const allowedVoiceIds = new Set<string>(FISH_VOICES.map((voice) => voice.id));
     setDefaultMode(settings.default_mode ?? "balanced");
     setVoiceRate(Number(settings.voice_rate ?? DEFAULT_VOICE_RATE));
     setAutoSpeak(settings.auto_speak ?? true);
-    setVoiceId(
-      settings.voice_id && allowedVoiceIds.has(settings.voice_id)
-        ? settings.voice_id
-        : LORD_DEFAULT_VOICE_ID,
-    );
     setNotifications(settings.notifications_enabled ?? true);
     const savedTheme = settings.theme ?? "dark";
     setTheme(savedTheme);
@@ -408,12 +405,34 @@ function SettingsPage() {
       await saveSettings({ data: { voice_id: nextVoiceId } });
       return nextVoiceId;
     },
+    onMutate: async (nextVoiceId: string) => {
+      setVoiceSelectionError("");
+      const previousSettings = qc.getQueryData(["user_settings"]);
+      const pendingSettingsQuery = qc.cancelQueries({ queryKey: ["user_settings"] });
+      // Update the shared source of truth before awaiting cancellation so the
+      // selected indicator changes in the same interaction as the card click.
+      qc.setQueryData(["user_settings"], withSelectedVoiceId(previousSettings, nextVoiceId));
+      await pendingSettingsQuery;
+      return { previousSettings };
+    },
     onSuccess: (nextVoiceId) => {
-      setVoiceId(nextVoiceId);
+      qc.setQueryData(["user_settings"], (previous: unknown) =>
+        withSelectedVoiceId(previous, nextVoiceId),
+      );
       void qc.invalidateQueries({ queryKey: ["user_settings"] });
       toast.success("Voice preference saved");
     },
-    onError: () => toast.error("Could not save your voice preference"),
+    onError: (_error, _nextVoiceId, context) => {
+      if (context?.previousSettings === undefined) {
+        qc.removeQueries({ queryKey: ["user_settings"], exact: true });
+      } else {
+        qc.setQueryData(["user_settings"], context.previousSettings);
+      }
+      const message = "Could not save the voice choice. Check your connection and try again.";
+      setVoiceSelectionError(message);
+      toast.error(message);
+      void qc.invalidateQueries({ queryKey: ["user_settings"] });
+    },
   });
 
   const voiceOptions = useMemo(() => {
@@ -423,7 +442,7 @@ function SettingsPage() {
     const byId = new Map<string, (typeof filtered)[number]>(
       filtered.map((voice) => [voice.id, voice]),
     );
-    return FISH_VOICES.map((voice) => byId.get(voice.id) ?? { ...voice });
+    return FISH_VOICES.map((voice) => ({ ...byId.get(voice.id), ...voice }));
   }, [voiceCatalog?.voices]);
 
   const saveVoicePreferenceChanges = async () => {
@@ -459,39 +478,11 @@ function SettingsPage() {
     setLoadingPreviewVoiceId(id);
 
     try {
-      const response = await authenticatedFetch("/api/voice/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: "Hello, I am LORD. How can I help you today?",
-          speed: voiceRate,
-          voiceId: id,
-        }),
-      });
+      const blob = await requestVoicePreview(id, voiceRate);
 
       if (requestId !== previewRequestIdRef.current) return;
 
-      if (!response.ok) {
-        let message = "Voice preview is unavailable right now.";
-        try {
-          const data = await response.json();
-          if (data && typeof data.message === "string" && data.message) {
-            message = data.message;
-          }
-        } catch {
-          // Keep fallback message when response body is not JSON.
-        }
-        throw new Error(message);
-      }
-
-      const contentType = response.headers.get("content-type") || "audio/mpeg";
-      const blob = await response.blob();
-      if (requestId !== previewRequestIdRef.current) return;
-      if (!blob.size) {
-        throw new Error("Voice preview returned empty audio.");
-      }
-
-      const url = URL.createObjectURL(blob.type ? blob : new Blob([blob], { type: contentType }));
+      const url = URL.createObjectURL(blob);
       previewUrlRef.current = url;
       const audio = new Audio(url);
       audio.preload = "auto";
@@ -955,6 +946,11 @@ function SettingsPage() {
                           );
                         })}
                       </div>
+                      {voiceSelectionError && (
+                        <p className="relative mt-3 text-xs text-destructive" role="alert">
+                          {voiceSelectionError}
+                        </p>
+                      )}
                       {voiceMutation.isPending && (
                         <p className="relative mt-3 text-xs text-muted-foreground" role="status">
                           Saving voice preference…

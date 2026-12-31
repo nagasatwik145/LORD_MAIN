@@ -1,44 +1,23 @@
 /**
  * Embeddings for semantic memory retrieval.
  *
- * We prefer a real embedding model (OpenAI-compatible / OpenRouter embeddings)
- * when an API key is configured. When none is available (e.g. local dev, or a
- * deployment without an embeddings key) we transparently fall back to a small
- * deterministic TF-IDF bag-of-words vector so semantic retrieval still works
- * offline. Clients never need to know which backend produced the vector.
+ * The shared implementation stays browser-safe and uses a deterministic TF-IDF
+ * vector. Provider credentials belong on the server and must never be read or
+ * used from client bundles.
  *
  * Vectors are cached in-memory for the session to avoid re-embedding identical
  * text. The cache is keyed by the (text) content and is bounded.
  */
 
 import { OPENAI_EMBEDDING_DIM } from "./constants";
-import { readEnvApiKey } from "@/lib/env.server";
-
-// Read env at call time, never at module scope: a module-level read is
-// evaluated on first import, which can happen before the server has loaded its
-// env files — the key would then stay `undefined` for the whole process even
-// though it is configured.
-function embeddingsApiUrl(): string {
-  return process.env.LORD_EMBEDDINGS_URL || "https://openrouter.ai/api/v1/embeddings";
-}
-function embeddingsApiKey(): string | undefined {
-  return readEnvApiKey("LORD_EMBEDDINGS_KEY") ?? readEnvApiKey("OPENROUTER_API_KEY");
-}
-function embeddingsModel(): string {
-  return process.env.LORD_EMBEDDINGS_MODEL || "openai/text-embedding-3-small";
-}
 
 const cache = new Map<string, number[]>();
 const MAX_CACHE = 2000;
 
 export interface EmbeddingResult {
   vector: number[];
-  /** "model" when a real embedding API was used, "tfidf" for the local fallback. */
+  /** The local deterministic implementation currently used by the web app. */
   backend: "model" | "tfidf";
-}
-
-export function embeddingsConfigured(): boolean {
-  return Boolean(embeddingsApiUrl() && embeddingsApiKey());
 }
 
 function normalize(vec: number[]): number[] {
@@ -80,33 +59,7 @@ function tfidfEmbedding(text: string): number[] {
 export async function embed(text: string): Promise<EmbeddingResult> {
   const key = text.slice(0, 2000);
   const cached = cache.get(key);
-  if (cached) return { vector: cached, backend: "model" };
-
-  if (embeddingsConfigured()) {
-    try {
-      const res = await fetch(embeddingsApiUrl(), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${embeddingsApiKey()}`,
-        },
-        body: JSON.stringify({ model: embeddingsModel(), input: text }),
-      });
-      if (res.ok) {
-        const json = (await res.json()) as {
-          data?: Array<{ embedding?: number[] }>;
-        };
-        const vector = json.data?.[0]?.embedding;
-        if (Array.isArray(vector) && vector.length > 0) {
-          const norm = normalize(vector);
-          setCache(key, norm);
-          return { vector: norm, backend: "model" };
-        }
-      }
-    } catch {
-      // fall through to TF-IDF
-    }
-  }
+  if (cached) return { vector: cached, backend: "tfidf" };
 
   const fallback = tfidfEmbedding(text);
   setCache(key, fallback);

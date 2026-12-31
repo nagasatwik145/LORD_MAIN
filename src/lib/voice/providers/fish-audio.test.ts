@@ -23,7 +23,7 @@ const options = {
   userId: "user-1",
   conversationId: "conv-1",
   mode: "balanced" as const,
-  voiceId: "9588f14d88ab4ad2b0e43d3edd6f4e0c",
+  voiceId: "51bed93fbb2248cfa333dbe88ce0eb25",
   voiceRate: 1,
   autoSpeak: true,
   pageContext: "LORD AI",

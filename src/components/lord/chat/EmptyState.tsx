@@ -11,13 +11,15 @@ const SUGGESTIONS = [
   {
     icon: Code,
     title: "Code Architect",
-    prompt: "Write a high-performance, mobile-first React component with smooth Framer Motion animations.",
+    prompt:
+      "Write a high-performance, mobile-first React component with smooth Framer Motion animations.",
     color: "from-sky-500/20 to-blue-600/10 border-sky-500/30 text-sky-400",
   },
   {
     icon: Brain,
     title: "Deep Analysis",
-    prompt: "Break down complex system architecture tradeoffs between serverless and edge runtime execution.",
+    prompt:
+      "Break down complex system architecture tradeoffs between serverless and edge runtime execution.",
     color: "from-purple-500/20 to-violet-600/10 border-purple-500/30 text-purple-400",
   },
   {
@@ -29,7 +31,8 @@ const SUGGESTIONS = [
   {
     icon: Terminal,
     title: "Debug & Optimize",
-    prompt: "Review my code for performance bottlenecks, memory leaks, and edge case vulnerabilities.",
+    prompt:
+      "Review my code for performance bottlenecks, memory leaks, and edge case vulnerabilities.",
     color: "from-amber-500/20 to-orange-600/10 border-amber-500/30 text-amber-400",
   },
 ];
@@ -48,7 +51,7 @@ export function EmptyState({ onPick, userName }: EmptyStateProps) {
       >
         <div className="absolute inset-0 rounded-full bg-sky-500/10 blur-3xl" />
         <div className="h-28 w-28 sm:h-36 sm:w-36">
-          <EnergyOrb state="idle" />
+          <EnergyOrb />
         </div>
       </motion.div>
 

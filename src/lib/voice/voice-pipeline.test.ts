@@ -15,6 +15,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 
 import { VoicePipeline } from "./voice-pipeline";
 import { DEFAULT_VOICE_RATE } from "./preferences";
+import { FISH_VOICES } from "./fish-voice-catalog";
 
 const conversationId = "11111111-1111-4111-8111-111111111111";
 const assistantStream = () =>
@@ -98,7 +99,7 @@ describe("VoicePipeline", () => {
       },
     );
     mocks.authenticatedFetch.mockResolvedValue(new Response(new Blob(["audio"]), { status: 200 }));
-    const voiceId = "9de091e13a954983acda089d1c3e83ec";
+    const voiceId = "bb1c00d4eace403388899c751c210747";
     const pipeline = new VoicePipeline("balanced", true, 1.15, voiceId);
     pipeline.setVoiceRate(1.4);
 
@@ -116,6 +117,91 @@ describe("VoicePipeline", () => {
       voiceId,
       readSourcesAloud: false,
     });
+  });
+
+  it("uses browser speech fallback when Fish Audio playback errors after play resolves", async () => {
+    class FakeAudio {
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      preload = "";
+      pause = vi.fn();
+      currentTime = 0;
+      constructor(readonly src: string) {}
+      play = vi.fn(async () => {
+        queueMicrotask(() => this.onerror?.());
+      });
+    }
+    const browserSpeak = vi.fn();
+    class FakeUtterance {
+      rate = 1;
+      onstart: (() => void) | null = null;
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(readonly text: string) {}
+    }
+    vi.stubGlobal("window", {
+      Audio: FakeAudio,
+      speechSynthesis: { cancel: vi.fn(), speak: browserSpeak },
+    });
+    vi.stubGlobal("Audio", FakeAudio);
+    vi.stubGlobal("SpeechSynthesisUtterance", FakeUtterance);
+    vi.stubGlobal("URL", {
+      createObjectURL: vi.fn(() => "blob:failed-fish-playback"),
+      revokeObjectURL: vi.fn(),
+    });
+    mocks.authenticatedFetch.mockImplementation(async (url: string | URL) =>
+      String(url) === "/api/chat"
+        ? assistantStream()
+        : new Response(new Blob(["audio"], { type: "audio/mpeg" })),
+    );
+
+    const pipeline = new VoicePipeline("balanced", true);
+    await pipeline.submitText("Speak the response");
+
+    await vi.waitFor(() => expect(browserSpeak).toHaveBeenCalledOnce());
+    expect(browserSpeak.mock.calls[0][0]).toBeInstanceOf(FakeUtterance);
+    pipeline.stop();
+  });
+
+  it("sends the selected Omnisent voice to Fish Audio and does not start browser fallback", async () => {
+    const omnisent = FISH_VOICES.find((voice) => voice.name === "Omnisent");
+    expect(omnisent).toBeTruthy();
+    class FakeAudio {
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      preload = "";
+      play = vi.fn().mockResolvedValue(undefined);
+      pause = vi.fn();
+      currentTime = 0;
+      constructor(readonly src: string) {}
+    }
+    const browserSpeak = vi.fn();
+    vi.stubGlobal("window", {
+      Audio: FakeAudio,
+      speechSynthesis: { cancel: vi.fn(), speak: browserSpeak },
+    });
+    vi.stubGlobal("Audio", FakeAudio);
+    vi.stubGlobal("URL", {
+      createObjectURL: vi.fn(() => "blob:omnisent-audio"),
+      revokeObjectURL: vi.fn(),
+    });
+    mocks.authenticatedFetch.mockImplementation(async (url: string | URL) =>
+      String(url) === "/api/chat"
+        ? assistantStream()
+        : new Response(new Blob(["omnisent-audio"], { type: "audio/mpeg" })),
+    );
+    const pipeline = new VoicePipeline("balanced", true, DEFAULT_VOICE_RATE, omnisent!.id);
+    const providers: Array<string | null> = [];
+    pipeline.onSpeechProviderChange = (provider) => providers.push(provider);
+
+    await pipeline.submitText("Say hello");
+
+    const ttsCall = mocks.authenticatedFetch.mock.calls.find(([url]) => url === "/api/voice/tts");
+    expect(ttsCall).toBeTruthy();
+    expect(JSON.parse(ttsCall![1].body).voiceId).toBe(omnisent!.id);
+    expect(browserSpeak).not.toHaveBeenCalled();
+    expect(providers).toContain("fish-audio");
+    pipeline.stop();
   });
 
   it("keeps streamed citations and source footers in the transcript but out of Fish Audio", async () => {
@@ -1186,5 +1272,148 @@ describe("VoicePipeline", () => {
     expect(pipeline.getMessages().some((message) => message.text === "Hello from LORD.")).toBe(
       true,
     );
+  });
+
+  it.each([
+    [
+      "invalid audio response",
+      new Response('{"error":"not audio"}', {
+        headers: { "content-type": "application/json" },
+      }),
+    ],
+    ["playback rejection", new Response(new Blob(["audio"], { type: "audio/mpeg" }))],
+  ])(
+    "falls back to browser speech after a %s without requesting Fish twice",
+    async (label, ttsResponse) => {
+      const synthesis = {
+        cancel: vi.fn(),
+        speak: vi.fn((utterance: MockUtterance) => queueMicrotask(() => utterance.onend?.())),
+      };
+      class MockUtterance {
+        rate = 1;
+        onstart: (() => void) | null = null;
+        onend: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        constructor(readonly text: string) {}
+      }
+      class FakeAudio {
+        onended: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        preload = "";
+        pause = vi.fn();
+        currentTime = 0;
+        play =
+          label === "playback rejection"
+            ? vi.fn().mockRejectedValue(new DOMException("Blocked", "NotAllowedError"))
+            : vi.fn().mockResolvedValue(undefined);
+        constructor(readonly src: string) {}
+      }
+      vi.stubGlobal("window", { Audio: FakeAudio, speechSynthesis: synthesis });
+      vi.stubGlobal("Audio", FakeAudio);
+      vi.stubGlobal("SpeechSynthesisUtterance", MockUtterance);
+      vi.stubGlobal("URL", {
+        createObjectURL: vi.fn(() => "blob:voice-test"),
+        revokeObjectURL: vi.fn(),
+      });
+      mocks.authenticatedFetch.mockImplementation(async (url: string | URL) =>
+        String(url) === "/api/chat" ? assistantStream() : ttsResponse,
+      );
+
+      const pipeline = new VoicePipeline("balanced", true);
+      const providers: Array<string | null> = [];
+      pipeline.onSpeechProviderChange = (provider) => providers.push(provider);
+      const onError = vi.fn();
+      pipeline.onError = onError;
+      await pipeline.submitText("Say hello");
+
+      expect(
+        mocks.authenticatedFetch.mock.calls.filter(([url]) => url === "/api/voice/tts"),
+      ).toHaveLength(1);
+      expect(synthesis.speak).toHaveBeenCalled();
+      expect(providers).toContain("browser");
+      expect(onError).toHaveBeenCalledWith(
+        expect.stringContaining("Browser system voice fallback will be used."),
+      );
+      expect(pipeline.getMessages()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ role: "assistant", text: "Hello from LORD." }),
+        ]),
+      );
+      pipeline.stop();
+    },
+  );
+
+  it("does not replay a response after streamed Fish audio already played", async () => {
+    class FakeAudio {
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      preload = "";
+      play = vi.fn().mockResolvedValue(undefined);
+      pause = vi.fn();
+      currentTime = 0;
+      constructor(readonly src: string) {}
+    }
+    vi.stubGlobal("window", { Audio: FakeAudio });
+    vi.stubGlobal("Audio", FakeAudio);
+    vi.stubGlobal("URL", {
+      createObjectURL: vi.fn(() => "blob:voice-test"),
+      revokeObjectURL: vi.fn(),
+    });
+    mocks.authenticatedFetch.mockImplementation(async (url: string | URL) =>
+      String(url) === "/api/chat"
+        ? assistantStream()
+        : new Response(new Blob(["audio"], { type: "audio/mpeg" })),
+    );
+    const pipeline = new VoicePipeline("balanced", true);
+    await pipeline.submitText("Say hello");
+
+    expect(
+      mocks.authenticatedFetch.mock.calls.filter(([url]) => url === "/api/voice/tts"),
+    ).toHaveLength(1);
+    pipeline.stop();
+  });
+
+  it("uses browser speech when the Fish request fails at the network layer", async () => {
+    const synthesis = {
+      cancel: vi.fn(),
+      speak: vi.fn((utterance: MockUtterance) => queueMicrotask(() => utterance.onend?.())),
+    };
+    class MockUtterance {
+      rate = 1;
+      onstart: (() => void) | null = null;
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(readonly text: string) {}
+    }
+    vi.stubGlobal("window", { speechSynthesis: synthesis });
+    vi.stubGlobal("SpeechSynthesisUtterance", MockUtterance);
+    mocks.authenticatedFetch.mockImplementation(async (url: string | URL) => {
+      if (String(url) === "/api/chat") return assistantStream();
+      throw new TypeError("Network unavailable");
+    });
+    const pipeline = new VoicePipeline("balanced", true);
+    await pipeline.submitText("Say hello");
+    expect(synthesis.speak).toHaveBeenCalled();
+    expect(
+      mocks.authenticatedFetch.mock.calls.filter(([url]) => url === "/api/voice/tts"),
+    ).toHaveLength(1);
+    pipeline.stop();
+  });
+
+  it("does not request speech for an empty assistant answer", async () => {
+    mocks.authenticatedFetch.mockResolvedValueOnce(
+      new Response("", {
+        headers: { "content-type": "text/event-stream" },
+      }),
+    );
+    const pipeline = new VoicePipeline("balanced", true);
+    const onError = vi.fn();
+    pipeline.onError = onError;
+    await pipeline.submitText("Say hello");
+    expect(mocks.authenticatedFetch.mock.calls.some(([url]) => url === "/api/voice/tts")).toBe(
+      false,
+    );
+    expect(onError).toHaveBeenCalledWith(expect.stringContaining("empty response"));
+    pipeline.stop();
   });
 });

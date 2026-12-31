@@ -21,6 +21,7 @@ import {
   type VoiceControlCommand,
   type VoiceMessage,
   type VoicePipelineStatus,
+  type SpeechOutputSource,
 } from "@/lib/voice/voice-pipeline";
 import {
   getVoiceMicrophonePermission,
@@ -73,6 +74,7 @@ interface WakeWordContextValue {
   voiceOutputEnabled: boolean;
   voiceOutputSupported: boolean;
   voiceRate: number;
+  speechOutputSource: SpeechOutputSource | null;
   toggle: () => void;
   enable: () => Promise<void>;
   stop: () => void;
@@ -164,6 +166,7 @@ export function WakeWordProvider({
   const [messages, setMessages] = useState<VoiceMessage[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [voiceOutputEnabled, setVoiceOutputState] = useState(autoSpeak);
+  const [speechOutputSource, setSpeechOutputSource] = useState<SpeechOutputSource | null>(null);
   const [currentVoiceRate, setCurrentVoiceRate] = useState(voiceRate);
   const [userId, setUserId] = useState<string | null>(null);
   const [supported, setSupported] = useState(false);
@@ -300,6 +303,7 @@ export function WakeWordProvider({
         updateState(pipelineStatus);
       }
     };
+    pipeline.onSpeechProviderChange = setSpeechOutputSource;
     pipeline.onTranscript = setTranscript;
     pipeline.onResponse = setReply;
     pipeline.onCommand = (text) => commandHandlerRef.current?.(text) ?? false;
@@ -753,6 +757,7 @@ export function WakeWordProvider({
     messages,
     activeConversationId,
     voiceOutputEnabled,
+    speechOutputSource,
     voiceOutputSupported,
     voiceRate: currentVoiceRate,
     toggle,

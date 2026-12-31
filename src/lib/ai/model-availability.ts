@@ -33,7 +33,11 @@ const modelHealth = new Map<string, ModelHealthEntry>();
 const BASE_COOLDOWN_MS = 30_000;
 const MAX_COOLDOWN_MS = 5 * 60_000;
 
-export function classifyModelFailure(status?: number, errorCode?: string, message?: string): {
+export function classifyModelFailure(
+  status?: number,
+  errorCode?: string,
+  message?: string,
+): {
   status: ModelRuntimeAvailabilityStatus;
   cooldownMs: number;
   isUserSpecific: boolean;
@@ -45,14 +49,29 @@ export function classifyModelFailure(status?: number, errorCode?: string, messag
     isUserSpecific = true;
     return { status: "payment_required", cooldownMs: 0, isUserSpecific };
   }
-  if (status === 402 || msg.includes("insufficient credits") || msg.includes("credits") || msg.includes("billing")) {
+  if (
+    status === 402 ||
+    msg.includes("insufficient credits") ||
+    msg.includes("credits") ||
+    msg.includes("billing")
+  ) {
     isUserSpecific = true;
     return { status: "payment_required", cooldownMs: 0, isUserSpecific };
   }
-  if (status === 404 || errorCode === "UNSUPPORTED_MODEL" || msg.includes("unsupported") || msg.includes("not found")) {
+  if (
+    status === 404 ||
+    errorCode === "UNSUPPORTED_MODEL" ||
+    msg.includes("unsupported") ||
+    msg.includes("not found")
+  ) {
     return { status: "unsupported", cooldownMs: MAX_COOLDOWN_MS, isUserSpecific: false };
   }
-  if (status === 429 || errorCode === "RATE_LIMITED" || msg.includes("rate limit") || msg.includes("too many requests")) {
+  if (
+    status === 429 ||
+    errorCode === "RATE_LIMITED" ||
+    msg.includes("rate limit") ||
+    msg.includes("too many requests")
+  ) {
     return { status: "rate_limited", cooldownMs: BASE_COOLDOWN_MS, isUserSpecific: false };
   }
   if (msg.includes("quota") || msg.includes("limit reached")) {
@@ -91,7 +110,11 @@ export function recordModelAttempt(
       entry.status = "payment_required";
     } else {
       entry.failures += 1;
-      const classification = classifyModelFailure(result.status, result.errorCode, result.errorMessage);
+      const classification = classifyModelFailure(
+        result.status,
+        result.errorCode,
+        result.errorMessage,
+      );
       entry.status = classification.status;
       entry.cooldownUntil = now + classification.cooldownMs;
       entry.lastErrorMessage = result.errorMessage;
@@ -114,7 +137,10 @@ export function isModelAvailable(modelId: string, now = Date.now()): boolean {
   return false;
 }
 
-export function getModelRuntimeStatus(modelId: string, now = Date.now()): ModelRuntimeAvailabilityStatus {
+export function getModelRuntimeStatus(
+  modelId: string,
+  now = Date.now(),
+): ModelRuntimeAvailabilityStatus {
   const entry = modelHealth.get(modelId);
   if (!entry) return "unknown";
   if (entry.cooldownUntil > now) {

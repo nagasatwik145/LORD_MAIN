@@ -157,13 +157,26 @@ export const requireSupabaseRequestAuth = createMiddleware({ type: "request" }).
     } catch (error) {
       const guestRejected =
         error instanceof Error && error.message.includes("Guest access is restricted");
+      const requestId = crypto.randomUUID();
       console.warn(
         JSON.stringify({
           event: "auth_failed",
           path,
-          reason: error instanceof Error ? error.message : "Authentication failed",
+          reason:
+            path === "/api/voice/tts"
+              ? guestRejected
+                ? "guest_access_restricted"
+                : "session_rejected"
+              : error instanceof Error
+                ? error.message
+                : "Authentication failed",
         }),
       );
+      const headers = new Headers({ "Cache-Control": "no-store" });
+      if (path === "/api/voice/tts") {
+        headers.set("X-Lord-TTS-Origin", "auth");
+        headers.set("X-Lord-TTS-Request-Id", requestId);
+      }
       return Response.json(
         {
           error: {
@@ -171,12 +184,12 @@ export const requireSupabaseRequestAuth = createMiddleware({ type: "request" }).
             message: guestRejected
               ? "Sign in to unlock this LORD AI feature."
               : "Sign in to use this feature.",
-            requestId: crypto.randomUUID(),
+            requestId,
           },
         },
         {
           status: guestRejected ? 403 : 401,
-          headers: { "Cache-Control": "no-store" },
+          headers,
         },
       );
     }

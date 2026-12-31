@@ -10,6 +10,21 @@ let allowedDir = "";
 let outsideDir = "";
 let previousAllowedDirs: string | undefined;
 
+function symlinkOrSkip(
+  skip: () => never,
+  target: string,
+  linkPath: string,
+  type?: fs.symlink.Type,
+): void {
+  try {
+    fs.symlinkSync(target, linkPath, type);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EPERM" || code === "EACCES" || code === "ENOSYS") skip();
+    throw error;
+  }
+}
+
 beforeEach(() => {
   previousAllowedDirs = process.env.LORD_ALLOWED_DIRS;
   allowedDir = fs.mkdtempSync(path.join(os.tmpdir(), "lord-code-allowed-"));
@@ -69,10 +84,10 @@ describe("code.analyze", () => {
     expect(result).toMatchObject({ success: false, errorCode: "INVALID_REVIEW_REPORT" });
   });
 
-  it("rejects hidden files and symlink escapes without calling a model", async () => {
+  it("rejects hidden files and symlink escapes without calling a model", async (ctx) => {
     const secretPath = path.join(allowedDir, ".env.local");
     fs.writeFileSync(secretPath, "SECRET=value");
-    fs.symlinkSync(outsideDir, path.join(allowedDir, "escape"), "dir");
+    symlinkOrSkip(ctx.skip, outsideDir, path.join(allowedDir, "escape"), "dir");
     const llm = vi.fn().mockResolvedValue({ text: "review", provider: "openrouter" });
     const tool = getTool("code.analyze")!;
 
@@ -121,12 +136,16 @@ describe("code.validate", () => {
     });
   });
 
-  it("does not follow a package manifest symlink outside the allowed root", async () => {
+  it("does not follow a package manifest symlink outside the allowed root", async (ctx) => {
     fs.writeFileSync(
       path.join(outsideDir, "package.json"),
       JSON.stringify({ scripts: { test: 'node -e "process.exit(0)"' } }),
     );
-    fs.symlinkSync(path.join(outsideDir, "package.json"), path.join(allowedDir, "package.json"));
+    symlinkOrSkip(
+      ctx.skip,
+      path.join(outsideDir, "package.json"),
+      path.join(allowedDir, "package.json"),
+    );
 
     const result = await getTool("code.validate")!.execute({ script: "test" }, {
       signal: new AbortController().signal,

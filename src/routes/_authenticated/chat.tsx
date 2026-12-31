@@ -1650,23 +1650,26 @@ function ChatPage() {
   const chatCommandHandlersRef = useRef({ newChat: handleNewChat });
   chatCommandHandlersRef.current = { newChat: handleNewChat };
 
-  const loadConversation = (id: string) => {
-    if (busy) {
-      toast.info("Wait for the current response to finish before switching conversations.");
-      return;
-    }
-    // Clean up the conversation we are switching away from (if it is empty).
-    leaveConversation(activeConversationIdRef.current);
-    setPersistenceError(null);
-    setEditingMessageId(null);
-    setPendingInitialSend(null);
-    setPendingEvent(null);
-    setConversationId(id);
-    activeConversationIdRef.current = id;
-    titleGeneratedForRef.current = null;
-    justLoadedRef.current = true; // signal the once-only sync effect to load stored messages
-    setMessages([]); // will be replaced by initialMessages once query loads
-  };
+  const loadConversation = useCallback(
+    (id: string) => {
+      if (busy) {
+        toast.info("Wait for the current response to finish before switching conversations.");
+        return;
+      }
+      // Clean up the conversation we are switching away from (if it is empty).
+      void cleanupEmptyConversationRef.current?.(activeConversationIdRef.current);
+      setPersistenceError(null);
+      setEditingMessageId(null);
+      setPendingInitialSend(null);
+      setPendingEvent(null);
+      setConversationId(id);
+      activeConversationIdRef.current = id;
+      titleGeneratedForRef.current = null;
+      justLoadedRef.current = true; // signal the once-only sync effect to load stored messages
+      setMessages([]); // will be replaced by initialMessages once query loads
+    },
+    [busy, setMessages],
+  );
 
   const requestedConversationRef = useRef<string | null>(null);
   useEffect(() => {

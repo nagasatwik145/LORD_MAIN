@@ -1,5 +1,6 @@
 import { authenticatedFetch } from "@/lib/authenticated-fetch";
 import { getApiBaseUrl } from "@/lib/api-config";
+import { requestFishTtsAudio } from "./fish-tts-client";
 import { supabase } from "@/integrations/supabase/client";
 import type { LordMode } from "@/lib/modes";
 import {
@@ -35,6 +36,8 @@ export interface VoiceMessage {
 
 export type VoiceControlCommand =
   "pause" | "resume" | "repeat" | "slower" | "stop-speaking" | "end";
+
+export type SpeechOutputSource = "fish-audio" | "browser";
 
 function parseVoiceControlCommand(transcript: string): VoiceControlCommand | null {
   const normalized = transcript
@@ -277,6 +280,7 @@ export class VoicePipeline {
   private ttsDrainResolver: (() => void) | null = null;
   private ttsPlaybackStartedResolver: (() => void) | null = null;
   private ttsPlaybackStartedFlag = false;
+  private ttsAudioPlayedThisTurn = false;
   private segmentAbortController: AbortController | null = null;
   private prefetchedTtsAudio: {
     text: string;
@@ -290,6 +294,7 @@ export class VoicePipeline {
   } | null = null;
 
   onStatusChange: (status: VoicePipelineStatus) => void = () => {};
+  onSpeechProviderChange: (provider: SpeechOutputSource | null) => void = () => {};
   onTranscript: (text: string) => void = () => {};
   onResponse: (text: string) => void = () => {};
   onError: (error: string) => void = () => {};
@@ -862,6 +867,7 @@ export class VoicePipeline {
     voiceClock.start = Date.now();
     this.ttsPlaybackStartedResolver = null;
     this.ttsPlaybackStartedFlag = false;
+    this.ttsAudioPlayedThisTurn = false;
     voiceMark("speech_end");
     logVoiceEvent("request_started", { retry, messageCount: this.messages.length });
 
@@ -1038,12 +1044,14 @@ export class VoicePipeline {
         // the first segment to begin playing so the turn isn't reported complete
         // before audio starts; the queue drain resumes listening afterward.
         await this.ttsPlaybackStarted();
-        if (this.autoSpeak && !this.speaking) {
+        if (this.autoSpeak && !this.ttsAudioPlayedThisTurn) {
           // TTS could not produce audio (provider unavailable). Fall back to browser
           // speech synthesis so LORD's reply is still spoken.
           this.ttsQueue = [];
           this.isPlayingTts = false;
-          await this.speak(answer, this.readSourcesAloud);
+          // Streaming already attempted Fish Audio. Avoid generating the same
+          // response twice when playback was blocked or the audio was invalid.
+          await this.speak(answer, this.readSourcesAloud, false);
         }
       }
       if (generation !== this.requestGeneration) return;
@@ -1280,25 +1288,19 @@ export class VoicePipeline {
 
   private async requestTtsAudio(segment: string, signal: AbortSignal): Promise<Blob | null> {
     try {
-      const response = await authenticatedFetch(`${getApiBaseUrl()}/api/voice/tts`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: segment,
-          speed: this.voiceRate,
-          voiceId: this.voiceId,
-          readSourcesAloud: this.readSourcesAloud,
-        }),
+      const audio = await requestFishTtsAudio({
+        text: segment,
+        speed: this.voiceRate,
+        voiceId: this.voiceId,
+        readSourcesAloud: this.readSourcesAloud,
         signal,
       });
-      if (!response.ok || signal.aborted) {
-        if (!signal.aborted) logVoiceEvent("tts_unavailable", { status: response.status });
-        return null;
+      return signal.aborted ? null : audio;
+    } catch (error) {
+      if (!signal.aborted) {
+        logVoiceEvent("tts_unavailable");
+        this.onError(`${describeTtsFailure(error)} Browser system voice fallback will be used.`);
       }
-      const audio = await response.blob();
-      return signal.aborted || audio.size === 0 ? null : audio;
-    } catch {
-      if (!signal.aborted) logVoiceEvent("tts_unavailable");
       return null;
     }
   }
@@ -1339,6 +1341,7 @@ export class VoicePipeline {
       this.activeAudio = audio;
       this.activeAudioUrl = audioUrl;
       audio.preload = "auto";
+      let playbackFailed = false;
       const finished = new Promise<void>((resolve) => {
         this.activeAudioFinish = resolve;
         audio.onended = () => {
@@ -1349,6 +1352,7 @@ export class VoicePipeline {
         audio.onerror = () => {
           if (this.activeAudioFinish === resolve) this.activeAudioFinish = null;
           this.clearActiveAudio(audio);
+          playbackFailed = true;
           logVoiceEvent("tts_playback_failed");
           resolve();
         };
@@ -1359,11 +1363,22 @@ export class VoicePipeline {
       this.resolvePlaybackStarted();
       this.speaking = true;
       this.onStatusChange("speaking");
+      this.onSpeechProviderChange("fish-audio");
       logVoiceEvent("tts_playback_started", { provider: "fish-audio" });
       await finished;
+      if (playbackFailed) throw new Error("Fish Audio playback failed.");
+      this.ttsAudioPlayedThisTurn = true;
       this.speaking = false;
+      this.onSpeechProviderChange(null);
     } catch {
       if (controller.signal.aborted) return;
+      const failedAudio = this.activeAudio;
+      if (failedAudio) {
+        failedAudio.pause();
+        this.clearActiveAudio(failedAudio);
+      }
+      this.activeAudioFinish?.();
+      this.activeAudioFinish = null;
       this.resolvePlaybackStarted();
       // A TTS failure stops further segments for this turn so the caller can fall
       // back to browser speech synthesis if nothing has started playing.
@@ -1375,6 +1390,7 @@ export class VoicePipeline {
         resolve();
       }
       logVoiceEvent("tts_unavailable");
+      this.onError("Fish Audio playback failed. Browser system voice fallback will be used.");
     } finally {
       if (this.segmentAbortController === controller) this.segmentAbortController = null;
     }
@@ -1414,28 +1430,26 @@ export class VoicePipeline {
     return buildVoiceMetrics();
   }
 
-  private async speak(text: string, readSourcesAloud = this.readSourcesAloud): Promise<boolean> {
+  private async speak(
+    text: string,
+    readSourcesAloud = this.readSourcesAloud,
+    tryFishAudio = true,
+  ): Promise<boolean> {
     if (typeof window === "undefined" || !text) return false;
     const speechText = normalizeSpeechText(text, { readSourcesAloud });
     if (!speechText) return false;
     const playbackGeneration = this.speechGeneration;
-    const controller = new AbortController();
-    this.ttsAbortController = controller;
-    try {
-      const response = await authenticatedFetch(`${getApiBaseUrl()}/api/voice/tts`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+    if (tryFishAudio) {
+      const controller = new AbortController();
+      this.ttsAbortController = controller;
+      try {
+        const audioBlob = await requestFishTtsAudio({
           text: speechText,
           speed: this.voiceRate,
           voiceId: this.voiceId,
           readSourcesAloud,
-        }),
-        signal: controller.signal,
-      });
-      if (playbackGeneration !== this.speechGeneration) return false;
-      if (response.ok) {
-        const audioBlob = await response.blob();
+          signal: controller.signal,
+        });
         if (playbackGeneration !== this.speechGeneration) return false;
         const audioUrl = URL.createObjectURL(audioBlob);
         const audio = new Audio(audioUrl);
@@ -1448,6 +1462,7 @@ export class VoicePipeline {
           if (this.activeAudioUrl) URL.revokeObjectURL(this.activeAudioUrl);
           this.activeAudioUrl = null;
           this.speaking = false;
+          this.onSpeechProviderChange(null);
           this.resumeAfterTurn();
         };
         audio.onerror = () => {
@@ -1456,21 +1471,32 @@ export class VoicePipeline {
           if (this.activeAudioUrl) URL.revokeObjectURL(this.activeAudioUrl);
           this.activeAudioUrl = null;
           this.speaking = false;
+          this.onSpeechProviderChange(null);
           logVoiceEvent("tts_playback_failed");
-          this.onError("Speech playback stopped. The text response is still available.");
+          this.onError(
+            "Fish Audio audio could not be played. The text response is still available.",
+          );
           this.resumeAfterTurn();
         };
         await audio.play();
+        this.ttsAudioPlayedThisTurn = true;
         this.speaking = true;
+        this.onStatusChange("speaking");
+        this.onSpeechProviderChange("fish-audio");
         logVoiceEvent("tts_playback_started", { provider: "fish-audio" });
         return true;
+      } catch (error) {
+        if (playbackGeneration !== this.speechGeneration) return false;
+        const failedAudio = this.activeAudio;
+        if (failedAudio) {
+          failedAudio.pause();
+          this.clearActiveAudio(failedAudio);
+        }
+        logVoiceEvent("tts_unavailable");
+        this.onError(`${describeTtsFailure(error)} Browser system voice fallback will be used.`);
+      } finally {
+        if (this.ttsAbortController === controller) this.ttsAbortController = null;
       }
-      logVoiceEvent("tts_unavailable", { status: response.status });
-    } catch {
-      if (playbackGeneration !== this.speechGeneration) return false;
-      logVoiceEvent("tts_unavailable");
-    } finally {
-      if (this.ttsAbortController === controller) this.ttsAbortController = null;
     }
     if (!("speechSynthesis" in window)) {
       this.onError("Spoken replies are unavailable here. LORD's text response is still available.");
@@ -1481,12 +1507,15 @@ export class VoicePipeline {
       window.speechSynthesis.cancel();
       this.speechStoppedByUser = false;
       this.speaking = true;
+      this.onStatusChange("speaking");
+      this.onSpeechProviderChange("browser");
       const chunks = splitSpeechText(speechText);
       let index = 0;
       const speakNext = () => {
         const part = chunks[index++]?.trim();
         if (!part) {
           this.speaking = false;
+          this.onSpeechProviderChange(null);
           this.resumeAfterTurn();
           return;
         }
@@ -1500,6 +1529,7 @@ export class VoicePipeline {
           if (this.speechStoppedByUser) {
             this.speechStoppedByUser = false;
             this.speaking = false;
+            this.onSpeechProviderChange(null);
             return;
           }
           speakNext();
@@ -1509,10 +1539,12 @@ export class VoicePipeline {
           if (this.speechStoppedByUser) {
             this.speechStoppedByUser = false;
             this.speaking = false;
+            this.onSpeechProviderChange(null);
             this.resumeAfterTurn();
             return;
           }
           this.speaking = false;
+          this.onSpeechProviderChange(null);
           logVoiceEvent("tts_playback_failed");
           this.onError("Speech playback stopped. The text response is still available.");
           this.resumeAfterTurn();
@@ -1523,6 +1555,7 @@ export class VoicePipeline {
       return true;
     } catch {
       this.speaking = false;
+      this.onSpeechProviderChange(null);
       logVoiceEvent("tts_playback_failed", { reason: "synchronous_error" });
       this.onError("Spoken replies could not start. LORD's text response is still available.");
       return false;
@@ -1560,6 +1593,7 @@ export class VoicePipeline {
     this.prefetchedTtsAudio = null;
     this.ttsQueue = [];
     this.isPlayingTts = false;
+    this.onSpeechProviderChange(null);
     if (this.ttsDrainResolver) {
       const resolve = this.ttsDrainResolver;
       this.ttsDrainResolver = null;
@@ -1610,6 +1644,7 @@ export class VoicePipeline {
     this.stopListening();
     this.speechStoppedByUser = true;
     this.speaking = false;
+    this.onSpeechProviderChange(null);
     const audio = this.activeAudio;
     this.activeAudio = null;
     if (audio) {
@@ -1635,4 +1670,10 @@ export class VoicePipeline {
   getMessages(): VoiceMessage[] {
     return [...this.messages];
   }
+}
+
+function describeTtsFailure(error: unknown): string {
+  return error instanceof Error && error.message.trim()
+    ? error.message
+    : "Fish Audio request failed";
 }

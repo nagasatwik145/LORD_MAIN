@@ -15,8 +15,12 @@ import { AppCommandPalette } from "@/features/command-palette/app-command-palett
 import { isAuthorizedHealthCenterUser } from "@/lib/health-center-access";
 
 const activeNavigation = Capacitor.isNativePlatform() ? ANDROID_NAVIGATION : APP_NAVIGATION;
-const PRIMARY_NAVIGATION = activeNavigation.filter(({ to }) => ["/", "/chat", "/study"].includes(to));
-const SECONDARY_NAVIGATION = activeNavigation.filter((item) => !PRIMARY_NAVIGATION.some((primary) => primary.to === item.to));
+const PRIMARY_NAVIGATION = activeNavigation.filter(({ to }) =>
+  ["/", "/chat", "/study"].includes(to),
+);
+const SECONDARY_NAVIGATION = activeNavigation.filter(
+  (item) => !PRIMARY_NAVIGATION.some((primary) => primary.to === item.to),
+);
 
 export function AppShell({ children }: { children: ReactNode }) {
   const location = useLocation();
@@ -221,9 +225,15 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             <div className="flex items-center justify-between pb-2 border-b border-white/10">
               <div className="flex items-center gap-2.5">
-                <img src="/lord-icon.png" alt="" className="h-7 w-7 rounded-full shadow-[0_0_12px_rgba(14,165,255,0.5)]" />
+                <img
+                  src="/lord-icon.png"
+                  alt=""
+                  className="h-7 w-7 rounded-full shadow-[0_0_12px_rgba(14,165,255,0.5)]"
+                />
                 <div>
-                  <div className="font-display text-base font-bold text-white tracking-widest">LORD AI</div>
+                  <div className="font-display text-base font-bold text-white tracking-widest">
+                    LORD AI
+                  </div>
                   <div className="font-mono text-[9px] uppercase tracking-widest text-sky-400/80">
                     Mobile Control
                   </div>
@@ -259,7 +269,12 @@ export function AppShell({ children }: { children: ReactNode }) {
                             : "text-slate-300 hover:bg-white/5 hover:text-white",
                         )}
                       >
-                        <Icon className={cn("h-4 w-4 shrink-0", active ? "text-sky-400" : "text-slate-400")} />
+                        <Icon
+                          className={cn(
+                            "h-4 w-4 shrink-0",
+                            active ? "text-sky-400" : "text-slate-400",
+                          )}
+                        />
                         <span className="truncate">{label}</span>
                       </Link>
                     </li>

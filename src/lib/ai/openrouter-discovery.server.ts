@@ -71,7 +71,10 @@ export function verifyGenuineFreeModel(pricing: unknown): boolean {
   return true;
 }
 
-export async function fetchOpenRouterCatalog(apiKey?: string, fetchImpl = fetch): Promise<DiscoveredModel[]> {
+export async function fetchOpenRouterCatalog(
+  apiKey?: string,
+  fetchImpl = fetch,
+): Promise<DiscoveredModel[]> {
   try {
     const headers: Record<string, string> = {
       Accept: "application/json",
@@ -93,7 +96,9 @@ export async function fetchOpenRouterCatalog(apiKey?: string, fetchImpl = fetch)
       return [];
     }
 
-    const json = (await response.json().catch(() => null)) as { data?: OpenRouterApiModel[] } | null;
+    const json = (await response.json().catch(() => null)) as {
+      data?: OpenRouterApiModel[];
+    } | null;
     const rawModels = json?.data;
     if (!Array.isArray(rawModels)) {
       return [];
@@ -124,11 +129,14 @@ export async function fetchOpenRouterCatalog(apiKey?: string, fetchImpl = fetch)
         ? m.architecture.output_modalities
         : ["text"];
 
-      const supportsVision = inputModalities.includes("image") || inputModalities.includes("vision");
+      const supportsVision =
+        inputModalities.includes("image") || inputModalities.includes("vision");
       const nameLower = name.toLowerCase();
       const idLower = id.toLowerCase();
-      const supportsReasoning = nameLower.includes("reason") || idLower.includes("reason") || nameLower.includes("r1");
-      const coding = nameLower.includes("code") || idLower.includes("code") || nameLower.includes("coder");
+      const supportsReasoning =
+        nameLower.includes("reason") || idLower.includes("reason") || nameLower.includes("r1");
+      const coding =
+        nameLower.includes("code") || idLower.includes("code") || nameLower.includes("coder");
 
       const providerId = id.includes("/") ? id.split("/")[0] : "openrouter";
       const providerLabel = providerId.charAt(0).toUpperCase() + providerId.slice(1);

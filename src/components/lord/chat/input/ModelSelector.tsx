@@ -92,10 +92,7 @@ export function ModeSelector({ value, onChange }: ModeSelectorProps) {
 }
 
 export type ChatModelChoice =
-  | "auto"
-  | "qwen3-local"
-  | OpenRouterSelectableChatModelId
-  | OpenRouterSelectableImageModelId;
+  "auto" | "qwen3-local" | OpenRouterSelectableChatModelId | OpenRouterSelectableImageModelId;
 
 interface ModelSelectorProps {
   value: ChatModelChoice;
@@ -252,9 +249,7 @@ export function ModelSelector({ value, onChange }: ModelSelectorProps) {
                   >
                     <ImagePlus className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />
                     <span className="min-w-0 flex-1">
-                      <span className="block text-xs font-semibold">
-                        {option.label} · Pro
-                      </span>
+                      <span className="block text-xs font-semibold">{option.label} · Pro</span>
                       <span className="mt-1 block text-[10px] text-white/50">
                         {option.description}
                       </span>

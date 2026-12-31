@@ -170,10 +170,18 @@ export const ConversationItem = memo(function ConversationItem({
             }}
             className="flex-1 rounded-lg border border-sky-500/40 bg-slate-900 px-2 py-1 text-xs text-white outline-none focus:border-sky-400"
           />
-          <button onClick={onCommitEdit} className="text-sky-400 hover:text-sky-300 p-1" aria-label="Save">
+          <button
+            onClick={onCommitEdit}
+            className="text-sky-400 hover:text-sky-300 p-1"
+            aria-label="Save"
+          >
             <Check className="h-3.5 w-3.5" />
           </button>
-          <button onClick={onCancelEdit} className="text-slate-400 hover:text-slate-200 p-1" aria-label="Cancel">
+          <button
+            onClick={onCancelEdit}
+            className="text-slate-400 hover:text-slate-200 p-1"
+            aria-label="Cancel"
+          >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
@@ -181,7 +189,12 @@ export const ConversationItem = memo(function ConversationItem({
         <div className="flex items-center justify-between gap-2">
           <button onClick={() => onSelect(conv.id)} className="min-w-0 flex-1 text-left">
             <div className="flex items-center gap-2">
-              <MessageSquare className={cn("h-3.5 w-3.5 shrink-0", isCurrent ? "text-sky-400" : "text-slate-400")} />
+              <MessageSquare
+                className={cn(
+                  "h-3.5 w-3.5 shrink-0",
+                  isCurrent ? "text-sky-400" : "text-slate-400",
+                )}
+              />
               <p className="truncate font-medium">{conv.title || "Untitled Chat"}</p>
             </div>
           </button>

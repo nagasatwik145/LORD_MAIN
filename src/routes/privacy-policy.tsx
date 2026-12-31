@@ -187,12 +187,11 @@ export function PrivacyPolicyPage() {
             <p>
               Depending on server configuration and the feature or model selected, user inputs and
               uploaded content may be sent to OpenRouter, OpenAI, Google Gemini, and Tavily for
-              model inference, embeddings, web search, or
-              related processing. OpenRouter may in turn route a request to the model provider
-              selected by the application. LORD AI also relies on Supabase for account, database,
-              realtime, and storage services; Google for Google Sign-In; Vercel or another
-              configured deployment host for application delivery; and Razorpay or PhonePe for
-              payment flows when enabled.
+              model inference, embeddings, web search, or related processing. OpenRouter may in turn
+              route a request to the model provider selected by the application. LORD AI also relies
+              on Supabase for account, database, realtime, and storage services; Google for Google
+              Sign-In; Vercel or another configured deployment host for application delivery; and
+              Razorpay or PhonePe for payment flows when enabled.
             </p>
             <p>
               These providers may process information under their own terms and privacy policies.

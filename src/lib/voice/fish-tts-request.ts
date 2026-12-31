@@ -15,3 +15,9 @@ export function buildFishTtsRequestBody(
     ...(voiceId ? { reference_id: voiceId } : {}),
   };
 }
+
+/** Fish's free TTS tiers reject non-default prosody values. */
+export function resolveFishTtsSpeed(model: string, speed: number | undefined): number {
+  if (model.trim().toLowerCase().endsWith("-free")) return 1;
+  return buildFishTtsRequestBody("", speed, null).prosody.speed;
+}

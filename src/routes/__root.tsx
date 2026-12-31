@@ -19,6 +19,7 @@ import { CalendarProvider } from "../components/lord/CalendarProvider";
 import { setupApiInterceptor } from "../lib/api-interceptor";
 import { getUserSettings } from "../lib/user-settings.functions";
 import { DEFAULT_VOICE_RATE } from "../lib/voice/preferences";
+import { resolveFishVoiceId } from "../lib/voice/fish-voice-catalog";
 import { useQuery } from "@tanstack/react-query";
 import { DEFAULT_MODE, type LordMode } from "../lib/modes";
 import { supabase } from "../integrations/supabase/client";
@@ -40,7 +41,7 @@ function UserSettingsHydrator({ children }: { children: ReactNode }) {
   const voiceMode: LordMode = (userSettings?.default_mode as LordMode) ?? DEFAULT_MODE;
   const autoSpeak = userSettings?.auto_speak ?? true;
   const voiceRate = userSettings?.voice_rate ?? DEFAULT_VOICE_RATE;
-  const voiceId = userSettings?.voice_id ?? null;
+  const voiceId = resolveFishVoiceId(userSettings?.voice_id);
 
   return (
     <WakeWordProvider

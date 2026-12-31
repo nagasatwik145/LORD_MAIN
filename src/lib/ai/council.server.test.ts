@@ -73,11 +73,7 @@ describe("LORD Council", () => {
   });
 
   it("caps the estimated cost using configured model pricing", () => {
-    const models = selectCouncilModels(
-      ["google/gemma-3-27b-it"],
-      true,
-      "general",
-    );
+    const models = selectCouncilModels(["google/gemma-3-27b-it"], true, "general");
     const estimated = estimateCouncilCostUsd(models, 12_000, 400);
     expect(estimated).toBeGreaterThan(0);
     expect(estimateCouncilCostUsd(models, 12_000, 400, 1)).toBe(estimated * 2);

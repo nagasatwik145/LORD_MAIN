@@ -9,5 +9,5 @@ export function estimateCost(modelId: string, inputTokens: number, outputTokens:
 }
 
 export function estimateImageCost(modelId: string): number {
-  return PRICING_MAP.get(modelId)?.estimatedPricePerImage ?? 0;
+  return 0;
 }

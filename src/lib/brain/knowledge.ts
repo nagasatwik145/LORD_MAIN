@@ -2,7 +2,6 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { createClientTag, markClientTagSent } from "@/lib/realtime/client-tag";
-import { embed } from "@/lib/memory/embeddings";
 import type { KnowledgeChunk, KnowledgeSource } from "./types";
 
 export const KNOWLEDGE_SOURCES_KEY = (

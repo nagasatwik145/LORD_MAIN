@@ -405,7 +405,12 @@ function runValidationScript(script: string, root: string, command: string, sign
       child.kill("SIGTERM");
     };
     try {
-      child = spawn(command, args, {
+      const windowsCommand = process.platform === "win32";
+      const executable = windowsCommand ? "cmd.exe" : command;
+      const commandArgs = windowsCommand
+        ? ["/d", "/s", "/c", `${command}.cmd ${args.join(" ")}`]
+        : args;
+      child = spawn(executable, commandArgs, {
         cwd: root,
         detached: process.platform !== "win32",
         env: {

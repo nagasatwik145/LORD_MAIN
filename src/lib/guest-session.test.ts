@@ -42,7 +42,11 @@ describe("guest session signing", () => {
     delete process.env.GUEST_SESSION_SECRET;
     try {
       await expect(
-        buildGuestSessionCookieHeader("session-123", Date.now() + 600000, "https://app.example/chat"),
+        buildGuestSessionCookieHeader(
+          "session-123",
+          Date.now() + 600000,
+          "https://app.example/chat",
+        ),
       ).rejects.toThrow("Missing required server-side GUEST_SESSION_SECRET environment variable.");
     } finally {
       if (previousSecret === undefined) {

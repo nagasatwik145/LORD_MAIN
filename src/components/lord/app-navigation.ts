@@ -52,9 +52,13 @@ export const ANDROID_NAVIGATION = [
   { to: "/tasks", label: "Tasks", icon: Target },
 ] as const;
 
-const activeNavigation = typeof window !== "undefined" && (window as unknown as { Capacitor?: { isNativePlatform: () => boolean } }).Capacitor?.isNativePlatform()
-  ? ANDROID_NAVIGATION
-  : APP_NAVIGATION;
+const activeNavigation =
+  typeof window !== "undefined" &&
+  (
+    window as unknown as { Capacitor?: { isNativePlatform: () => boolean } }
+  ).Capacitor?.isNativePlatform()
+    ? ANDROID_NAVIGATION
+    : APP_NAVIGATION;
 
 export const PRIMARY_NAVIGATION = ANDROID_NAVIGATION.filter(({ to }) =>
   ["/", "/chat", "/study"].includes(to),

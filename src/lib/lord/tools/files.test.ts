@@ -10,6 +10,21 @@ let allowedDir = "";
 let outsideDir = "";
 let previousAllowedDirs: string | undefined;
 
+function symlinkOrSkip(
+  skip: () => never,
+  target: string,
+  linkPath: string,
+  type?: fs.symlink.Type,
+): void {
+  try {
+    fs.symlinkSync(target, linkPath, type);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EPERM" || code === "EACCES" || code === "ENOSYS") skip();
+    throw error;
+  }
+}
+
 beforeEach(() => {
   previousAllowedDirs = process.env.LORD_ALLOWED_DIRS;
   allowedDir = fs.mkdtempSync(path.join(os.tmpdir(), "lord-agent-allowed-"));
@@ -46,14 +61,14 @@ describe("files.write_text", () => {
     expect(fs.readFileSync(path.join(allowedDir, "App.tsx"), "utf8")).toBe("export default 1;");
   });
 
-  it("rejects traversal, secret environment paths, and symlink escapes", async () => {
+  it("rejects traversal, secret environment paths, and symlink escapes", async (ctx) => {
     const tool = getTool("files.write_text")!;
     const traversal = await tool.execute({ path: "../outside.ts", content: "x" }, context());
     const environmentFile = await tool.execute(
       { path: ".env.local", content: "SECRET=value" },
       context(),
     );
-    fs.symlinkSync(outsideDir, path.join(allowedDir, "escape"), "dir");
+    symlinkOrSkip(ctx.skip, outsideDir, path.join(allowedDir, "escape"), "dir");
     const symlinkEscape = await tool.execute(
       { path: "escape/payload.ts", content: "x" },
       context(),

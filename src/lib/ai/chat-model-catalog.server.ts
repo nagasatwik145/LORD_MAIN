@@ -137,7 +137,10 @@ export async function getCachedOrFetchCatalog(
       };
       return finalModels;
     } catch (error) {
-      console.error("[Catalog Server] Failed to fetch live OpenRouter catalogue, using fallback baseline", error);
+      console.error(
+        "[Catalog Server] Failed to fetch live OpenRouter catalogue, using fallback baseline",
+        error,
+      );
       const fallbackModels = cachedCatalog?.models ?? DEFAULT_FALLBACK_FREE_MODELS;
       cachedCatalog = {
         expiresAt: Date.now() + CATALOG_CACHE_MS,
@@ -177,7 +180,9 @@ export async function resolveServerChatModel(
   return allModels.find((m) => m.id === trimmed);
 }
 
-export async function getAllServerChatModels(apiKey?: string): Promise<UnifiedChatModelDefinition[]> {
+export async function getAllServerChatModels(
+  apiKey?: string,
+): Promise<UnifiedChatModelDefinition[]> {
   const discovered = await getCachedOrFetchCatalog(apiKey);
   const discoveredMap = new Map<string, UnifiedChatModelDefinition>();
 

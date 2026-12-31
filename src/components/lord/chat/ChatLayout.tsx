@@ -15,7 +15,9 @@ export function ChatLayout({ sidebar, children, className }: ChatLayoutProps) {
           {sidebar}
         </aside>
       )}
-      <main className={cn("relative flex h-full w-full flex-1 flex-col overflow-hidden", className)}>
+      <main
+        className={cn("relative flex h-full w-full flex-1 flex-col overflow-hidden", className)}
+      >
         {children}
       </main>
     </div>

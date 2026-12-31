@@ -255,9 +255,7 @@ async function checkAiProviders(options: {
   requestSignal: AbortSignal;
 }): Promise<{ status: HealthStatus; summary: string; configured: boolean; verified: boolean }> {
   const providers = configuredCatalogProviders(options.environment);
-  const hasConfiguredProvider =
-    providers.length > 0 ||
-    options.environment.gameProviderConfigured;
+  const hasConfiguredProvider = providers.length > 0 || options.environment.gameProviderConfigured;
 
   if (!hasConfiguredProvider) {
     return {
