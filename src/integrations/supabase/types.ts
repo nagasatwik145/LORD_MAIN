@@ -3805,6 +3805,8 @@ export type Database = {
           user_id: string;
           voice_rate: number;
           voice_id: string | null;
+          voice_animations_enabled: boolean;
+          voice_animation_intensity: string;
         };
         Insert: {
           ai_model?: string | null;
@@ -3822,6 +3824,8 @@ export type Database = {
           user_id: string;
           voice_rate?: number;
           voice_id?: string | null;
+          voice_animations_enabled?: boolean;
+          voice_animation_intensity?: string;
         };
         Update: {
           ai_model?: string | null;
@@ -3839,6 +3843,8 @@ export type Database = {
           user_id?: string;
           voice_rate?: number;
           voice_id?: string | null;
+          voice_animations_enabled?: boolean;
+          voice_animation_intensity?: string;
         };
         Relationships: [];
       };

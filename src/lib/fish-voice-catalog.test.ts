@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import {
   requireHealthCenterAdmin,
   requireSupabaseRequestAuth,
@@ -31,6 +32,18 @@ describe("Fish Audio Voice Studio catalog", () => {
       "088a0f8ace2a499c8c173e373267bf34",
       "bb1c00d4eace403388899c751c210747",
     ]);
+  });
+  it("seeds every selectable provider ID in the forward catalog migration", () => {
+    const migration = readFileSync(
+      new URL(
+        "../../supabase/migrations/20270101000000_seed_current_fish_voice_catalog.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    for (const voice of FISH_VOICES) {
+      expect(migration).toContain(`'${voice.id}'`);
+    }
   });
   it("keeps Thunder as the only default catalog entry", () => {
     expect(FISH_VOICES[0].id).toBe(LORD_DEFAULT_VOICE_ID);

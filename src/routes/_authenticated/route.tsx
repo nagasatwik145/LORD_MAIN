@@ -6,8 +6,28 @@ import { createDueNotifications, useTasks } from "@/lib/task-store";
 import { onDashboardEvent } from "@/lib/dashboard-service";
 import { toast } from "sonner";
 import { authenticatedFetch } from "@/lib/authenticated-fetch";
+import { VoiceThemeAnimationProvider } from "@/components/lord/VoiceThemeAnimationProvider";
+import { ComingSoonPage } from "@/components/lord/ComingSoonPage";
 
 const GUEST_ALLOWED_PATHS = new Set(["/chat", "/voice"]);
+const COMING_SOON_PAGES = [
+  { path: "/anything-studio", title: "Anything Studio" },
+  { path: "/command-center", title: "Command Center" },
+  { path: "/what-if", title: "What-If Lab" },
+  { path: "/projects", title: "Projects" },
+  { path: "/developer-lab", title: "Developer Lab" },
+  { path: "/create-apka-jalwa", title: "LORD WorldForge" },
+  { path: "/community", title: "Community" },
+  { path: "/tasks", title: "Tasks" },
+  { path: "/documents", title: "Documents" },
+] as const;
+
+function comingSoonTitle(pathname: string) {
+  const path = pathname.replace(/\/$/, "") || "/";
+  return COMING_SOON_PAGES.find(
+    (page) => path === page.path || path.startsWith(`${page.path}/`),
+  )?.title;
+}
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -15,6 +35,9 @@ export const Route = createFileRoute("/_authenticated")({
     const { data } = await supabase.auth.getSession();
     if (data.session?.user) {
       return { user: data.session.user, guest: false };
+    }
+    if (comingSoonTitle(location.pathname)) {
+      return { user: null, guest: true };
     }
 
     const guestStatusResponse = await fetch("/api/guest/session", {
@@ -46,6 +69,7 @@ export const Route = createFileRoute("/_authenticated")({
 function AuthenticatedLayout() {
   const { user } = Route.useRouteContext();
   const pathname = useLocation({ select: (location) => location.pathname });
+  const comingSoon = comingSoonTitle(pathname);
 
   // Single, app-wide realtime sync: binds the shared RealtimeManager to this
   // user and routes conversation/message events into React Query. Mounted once
@@ -111,5 +135,9 @@ function AuthenticatedLayout() {
     };
   }, [user?.id, refresh]);
 
-  return <Outlet />;
+  return (
+    <VoiceThemeAnimationProvider settingsEnabled={Boolean(user)}>
+      {comingSoon ? <ComingSoonPage title={comingSoon} /> : <Outlet />}
+    </VoiceThemeAnimationProvider>
+  );
 }

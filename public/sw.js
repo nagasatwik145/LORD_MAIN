@@ -39,6 +39,7 @@ self.addEventListener("fetch", (event) => {
 
   if (
     request.method !== "GET" ||
+    url.pathname.startsWith("/_serverFn/") ||
     url.pathname.startsWith("/~oauth") ||
     url.pathname.startsWith("/api/") ||
     isSupabase

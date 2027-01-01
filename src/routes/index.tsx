@@ -7,7 +7,7 @@ export const Route = createFileRoute("/")({
   beforeLoad: async () => {
     const { data } = await supabase.auth.getSession();
     if (data.session?.user) {
-      throw redirect({ to: "/dashboard", replace: true });
+      throw redirect({ to: "/chat", replace: true });
     }
   },
   head: () => ({

@@ -26,7 +26,8 @@
 import type { SupabaseClient, RealtimeChannel } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 
-export type RealtimeTable = "conversations" | "messages" | "memories" | "memory_settings";
+export type RealtimeTable =
+  "conversations" | "messages" | "memories" | "memory_settings" | "user_settings";
 
 export type RealtimeEvent = "INSERT" | "UPDATE" | "DELETE";
 

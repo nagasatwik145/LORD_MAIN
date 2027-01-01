@@ -26,7 +26,7 @@ export const Route = createFileRoute("/auth")({
   beforeLoad: async () => {
     const { data } = await supabase.auth.getSession();
     if (data.session?.user) {
-      throw redirect({ to: "/dashboard", replace: true });
+      throw redirect({ to: "/chat", replace: true });
     }
   },
   head: () => ({
@@ -57,7 +57,7 @@ function AuthPage() {
   const navigateAfterAuth = useCallback(() => {
     if (hasNavigatedAfterAuth.current) return;
     hasNavigatedAfterAuth.current = true;
-    navigate({ to: "/dashboard", replace: true });
+    navigate({ to: "/chat", replace: true });
   }, [navigate]);
 
   useEffect(() => {

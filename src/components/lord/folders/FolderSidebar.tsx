@@ -451,7 +451,8 @@ export function FolderSidebar({
     <HudPanel
       title="Workspace"
       subtitle="Folders & chats"
-      className="flex h-full flex-col gap-3"
+      className="flex h-full min-h-0 flex-col gap-3 overflow-hidden"
+      contentClassName="flex min-h-0 flex-1 flex-col gap-3"
       action={
         <button
           onClick={openNewDialog}
@@ -464,13 +465,13 @@ export function FolderSidebar({
     >
       <button
         onClick={onNew}
-        className="flex items-center justify-center gap-2 rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground transition-colors duration-200 hover:bg-primary/90 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+        className="flex shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground transition-colors duration-200 hover:bg-primary/90 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
       >
         <Plus className="h-3.5 w-3.5" />
         New Chat
       </button>
 
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex shrink-0 items-center justify-between gap-2">
         {selectionMode ? (
           <>
             <span className="min-w-0 truncate text-xs text-muted-foreground" aria-live="polite">
@@ -524,13 +525,13 @@ export function FolderSidebar({
           type="button"
           disabled={visibleSelectedIds.length === 0 || deletingMany}
           onClick={() => setDeleteManyOpen(true)}
-          className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-destructive px-3 py-2 text-sm font-semibold text-destructive-foreground transition hover:bg-destructive/90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive/70"
+          className="flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-destructive px-3 py-2 text-sm font-semibold text-destructive-foreground transition hover:bg-destructive/90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive/70"
         >
           <Trash2 className="h-4 w-4" /> Delete selected ({visibleSelectedIds.length})
         </button>
       )}
 
-      <div className="relative">
+      <div className="relative shrink-0">
         <Search className="absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
         <input
           value={search}
@@ -542,7 +543,7 @@ export function FolderSidebar({
 
       <div
         ref={listRef}
-        className="custom-scrollbar flex-1 space-y-1 overflow-y-auto pr-1"
+        className="chat-history-scroll min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pr-1"
         onKeyDown={onKeyDownNav}
         tabIndex={-1}
       >

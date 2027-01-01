@@ -95,7 +95,8 @@ function NavItem({
         aria-label={label}
         data-active={active}
         className={cn(
-          "app-nav-link group relative flex h-10 w-10 items-center justify-center rounded-xl transition-colors duration-200",
+          "app-nav-link group relative flex min-h-10 items-center rounded-xl transition-colors duration-150",
+          collapsed ? "w-10 justify-center" : "w-full justify-start gap-3 px-3",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-offset-1 focus-visible:ring-offset-transparent",
           active
             ? "bg-primary/12 text-primary"
@@ -125,13 +126,9 @@ function NavItem({
         />
 
         <motion.div
-          animate={collapsed ? { opacity: 0, x: -6 } : { opacity: 1, x: 0 }}
-          transition={{
-            duration: 0.22,
-            ease: "easeInOut",
-            delay: collapsed ? 0 : staggerDelay,
-          }}
-          className="relative z-10"
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.16, ease: "easeOut", delay: collapsed ? 0 : staggerDelay }}
+          className="relative z-10 shrink-0"
         >
           <Icon
             className={cn(
@@ -140,6 +137,7 @@ function NavItem({
             )}
           />
         </motion.div>
+        {!collapsed && <span className="relative z-10 truncate text-sm font-medium">{label}</span>}
       </Link>
 
       {/* Tooltip — only when collapsed */}
@@ -154,11 +152,13 @@ export function NavigationDock() {
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(STORAGE_KEY) === "true";
+      return localStorage.getItem(STORAGE_KEY) !== "false";
     } catch {
-      return false;
+      return true;
     }
   });
+  const [hovered, setHovered] = useState(false);
+  const expanded = !collapsed || hovered;
 
   const [isExpanding, setIsExpanding] = useState(false);
 
@@ -189,48 +189,92 @@ export function NavigationDock() {
   return (
     <motion.nav
       aria-label="Primary navigation"
-      className="custom-scrollbar fixed left-3 top-1/2 z-40 hidden -translate-y-1/2 flex-col items-center md:flex"
-      animate={{ width: collapsed ? 12 : 56 }}
+      className="custom-scrollbar fixed bottom-3 left-3 top-3 z-40 hidden flex-col items-stretch md:flex"
+      animate={{ width: expanded ? 224 : 56 }}
       transition={{ duration: 0.2, ease: "easeInOut" }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
       style={{ overflow: "visible" }}
     >
       {/* Main dock panel */}
       <motion.div
-        className="relative flex flex-col items-center gap-2 rounded-2xl border border-border/80 bg-slate-950/80 py-3 shadow-[0_12px_32px_rgba(0,0,0,0.24)] transition-colors"
-        animate={{ width: collapsed ? 12 : 56 }}
+        className="relative flex h-full min-h-0 flex-col gap-2 overflow-hidden rounded-2xl border border-border/80 bg-card/95 p-2 shadow-[0_12px_32px_rgba(0,0,0,0.24)] transition-colors"
+        animate={{ width: expanded ? 224 : 56 }}
         transition={{ duration: 0.2, ease: "easeInOut" }}
         style={{
           backdropFilter: "blur(24px) saturate(180%)",
           WebkitBackdropFilter: "blur(24px) saturate(180%)",
-          overflow: "visible",
-          minHeight: "auto",
+          overflow: "hidden",
+          minHeight: 0,
         }}
       >
         {/* Nav items */}
-        <ul className="flex flex-col items-center gap-1 px-1.5">
-          {APP_NAVIGATION.map(({ to, label, icon }, index) => {
-            const active = to === "/" ? path === "/" : path.startsWith(to);
-            return (
-              <NavItem
-                key={to}
-                to={to}
-                label={label}
-                icon={icon}
-                active={active}
-                collapsed={collapsed}
-                index={index}
-                isExpanding={isExpanding}
-              />
-            );
-          })}
-        </ul>
+        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {[
+            {
+              title: "Main",
+              items: APP_NAVIGATION.filter(({ to }) => ["/chat", "/dashboard"].includes(to)),
+            },
+            {
+              title: "Workspace",
+              items: APP_NAVIGATION.filter(
+                ({ to }) => !["/chat", "/dashboard", "/settings"].includes(to),
+              ),
+            },
+          ].map((section) => (
+            <section key={section.title} className="mb-3">
+              {expanded && (
+                <p className="px-2 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/75">
+                  {section.title}
+                </p>
+              )}
+              <ul className="flex flex-col items-center gap-1">
+                {section.items.map(({ to, label, icon }, index) => (
+                  <NavItem
+                    key={to}
+                    to={to}
+                    label={label}
+                    icon={icon}
+                    active={path === to || path.startsWith(`${to}/`)}
+                    collapsed={!expanded}
+                    index={index}
+                    isExpanding={isExpanding}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+        <section className="shrink-0 border-t border-border/60 pt-2">
+          {expanded && (
+            <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/75">
+              Account
+            </p>
+          )}
+          <ul className="flex flex-col items-center gap-1">
+            {APP_NAVIGATION.filter(({ to }) => to === "/settings").map(
+              ({ to, label, icon }, index) => (
+                <NavItem
+                  key={to}
+                  to={to}
+                  label={label}
+                  icon={icon}
+                  active={path === to || path.startsWith(`${to}/`)}
+                  collapsed={!expanded}
+                  index={index}
+                  isExpanding={isExpanding}
+                />
+              ),
+            )}
+          </ul>
+        </section>
       </motion.div>
 
       {/* Floating toggle button */}
       <motion.button
         onClick={toggle}
-        aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
-        aria-expanded={!collapsed}
+        aria-label={expanded ? "Collapse navigation" : "Expand navigation"}
+        aria-expanded={expanded}
         className={cn(
           "absolute -right-3 top-1/2 z-50 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-popover text-muted-foreground shadow-md",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70",
@@ -244,7 +288,7 @@ export function NavigationDock() {
         }}
       >
         <motion.div
-          animate={{ rotate: collapsed ? 0 : 180 }}
+          animate={{ rotate: expanded ? 180 : 0 }}
           transition={{ duration: 0.3, ease: "easeInOut" }}
         >
           <ChevronRight className="h-3.5 w-3.5 text-cyan-400" />

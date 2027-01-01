@@ -18,6 +18,10 @@ import {
   ShieldCheck,
   Sparkles,
   Mic,
+  BookOpen,
+  Code2,
+  Lightbulb,
+  Search as SearchSmall,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/lord/AppShell";
@@ -97,6 +101,7 @@ import {
 } from "@/components/ui/sheet";
 import { parseLordError, formatUserFacingError, type LordError } from "@/lib/lord-error";
 import { getSafeErrorMessage } from "@/lib/api-error";
+import { reconcileMessageId, uniqueMessagesById } from "@/lib/chat-message-sync";
 import {
   countDeletedConversations,
   prepareBulkConversationDelete,
@@ -697,6 +702,35 @@ function ChatPage() {
     };
   }, [qc, userId]);
   const conversations = conversationsData ?? EMPTY_CONVERSATIONS;
+  const homeRecentConversations = useMemo(
+    () => conversations.filter((conversation) => !isOptimisticId(conversation.id)).slice(0, 4),
+    [conversations],
+  );
+  const homeRecentConversationIds = useMemo(
+    () => homeRecentConversations.map((conversation) => conversation.id),
+    [homeRecentConversations],
+  );
+  const { data: homeRecentPreviews = {} } = useQuery({
+    queryKey: ["home-recent-previews", userId, homeRecentConversationIds],
+    enabled: Boolean(userId && !conversationId && homeRecentConversationIds.length),
+    staleTime: 60_000,
+    queryFn: async () => {
+      const rows = await Promise.all(
+        homeRecentConversationIds.map(async (id) => {
+          const { data, error } = await supabase
+            .from("messages")
+            .select("content")
+            .eq("conversation_id", id)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (error) throw error;
+          return [id, data?.content?.trim() ?? ""] as const;
+        }),
+      );
+      return Object.fromEntries(rows);
+    },
+  });
   // Keep the key stable and shared by every cache mutation in this route.
   const conversationsQueryKey = useMemo(() => ["conversations", userId] as const, [userId]);
 
@@ -1020,11 +1054,7 @@ function ChatPage() {
             // Replace it with the persisted UUID so regenerate/delete target
             // the exact database row rather than creating a second response.
             if (assistantMessage) {
-              setMessages((prev) =>
-                prev.map((item) =>
-                  item.id === assistantMessage.id ? { ...item, id: streamingMsgId! } : item,
-                ),
-              );
+              setMessages((prev) => reconcileMessageId(prev, assistantMessage.id, streamingMsgId!));
             }
             console.info(
               JSON.stringify({
@@ -1087,9 +1117,7 @@ function ChatPage() {
           } else {
             if (assistantMessage) {
               setMessages((prev) =>
-                prev.map((item) =>
-                  item.id === assistantMessage.id ? { ...item, id: assistantMessageId } : item,
-                ),
+                reconcileMessageId(prev, assistantMessage.id, assistantMessageId),
               );
             }
             console.info(
@@ -1810,7 +1838,7 @@ function ChatPage() {
         return next;
       }
       // Append new remote message, keeping chronological order by id stability.
-      return [...prev, uiMessage];
+      return uniqueMessagesById([...prev, uiMessage]);
     });
     // If the user is following along, keep them pinned; otherwise prompt.
     if (!atBottomRef.current && row.role === "assistant") {
@@ -1896,6 +1924,10 @@ function ChatPage() {
             client_tag: tag,
           });
           if (insertError) throw insertError;
+          // The realtime row and the SDK's live message must share an id from
+          // this point on. Otherwise a realtime INSERT racing this write can
+          // add the persisted row beside the still-transient stream message.
+          setMessages((previous) => reconcileMessageId(previous, last.id, msgId));
           const { error: touchError } = await supabase
             .from("conversations")
             .update({ last_message_at: new Date().toISOString() })
@@ -1922,7 +1954,7 @@ function ChatPage() {
           setPersistenceError(err instanceof Error ? err.message : "Unable to save the response.");
         });
     }
-  }, [messages, status, userId]);
+  }, [messages, setMessages, status, userId]);
 
   // Sync the messages loaded from Supabase into the chat when a conversation is
   // opened from the sidebar. This must run EXACTLY ONCE per opened conversation,
@@ -1946,7 +1978,8 @@ function ChatPage() {
     if (pendingInitialSend) return;
     justLoadedRef.current = false;
     const next = initialMessagesRef.current;
-    setMessages((prev) => (messagesEqual(prev, next) ? prev : next));
+    const reconciled = uniqueMessagesById(next);
+    setMessages((prev) => (messagesEqual(prev, reconciled) ? prev : reconciled));
   }, [storedMessagesData, messagesFetching, pendingInitialSend, setMessages]);
   useEffect(() => {
     if (
@@ -2866,7 +2899,18 @@ function ChatPage() {
           </div>
         );
       }
-      return <EmptyState onPick={(s) => setInput(s)} />;
+      return (
+        <EmptyState
+          onPick={setInput}
+          conversations={homeRecentConversations}
+          previews={homeRecentPreviews}
+          onOpenConversation={loadConversation}
+          onViewAll={() => {
+            setSidebarOpen(true);
+            setMobileHistoryOpen(true);
+          }}
+        />
+      );
     }
 
     const messagesContainErrorPart = safeMessages.some((m) =>
@@ -3327,7 +3371,7 @@ function ChatPage() {
         )}
         <div className="flex h-[calc(100svh-9.25rem)] min-h-0 gap-3 md:h-[calc(100vh-7rem)] md:gap-4">
           {isAuthenticatedUser && sidebarOpen && (
-            <div className="hidden w-72 flex-shrink-0 lg:block">
+            <div className="hidden h-full min-h-0 w-72 flex-shrink-0 overflow-hidden lg:block">
               <FolderSidebar
                 userId={userId ?? ""}
                 conversationsQueryKey={conversationsQueryKey}
@@ -3893,38 +3937,135 @@ function MessageActions({
 
 function Avatar() {
   return (
-    <div className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full border border-primary/30 bg-primary/10">
-      <span className="font-display text-[10px] font-bold text-primary">L</span>
+    <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl border border-border/70 bg-card p-1">
+      <img src="/lord-icon.png" alt="LORD AI" className="h-full w-full object-contain" />
     </div>
   );
 }
 
-function EmptyState({ onPick }: { onPick: (s: string) => void }) {
-  const suggestions = [
-    "Summarize the key ideas in Sapiens.",
-    "Plan a 7-day deep work schedule.",
-    "Explain async/await in TypeScript with a code example.",
-    "Explain quantum computing in simple terms.",
+function EmptyState({
+  onPick,
+  conversations,
+  previews,
+  onOpenConversation,
+  onViewAll,
+}: {
+  onPick: (prompt: string) => void;
+  conversations: ConversationRow[];
+  previews: Record<string, string>;
+  onOpenConversation: (id: string) => void;
+  onViewAll: () => void;
+}) {
+  const quickActions = [
+    {
+      title: "Learn",
+      description: "Explore a topic step by step with examples.",
+      prompt: "Explain a topic step by step with examples.",
+      icon: BookOpen,
+    },
+    {
+      title: "Code",
+      description: "Write, debug, or understand code.",
+      prompt: "Help me write or understand code. Ask what I am building if needed.",
+      icon: Code2,
+    },
+    {
+      title: "Ideas",
+      description: "Brainstorm creative directions and next steps.",
+      prompt: "Help me brainstorm creative ideas. Start by asking about my goal.",
+      icon: Lightbulb,
+    },
+    {
+      title: "Research",
+      description: "Investigate a topic and organize the findings.",
+      prompt: "Help me research a topic in detail. Ask me which topic I have in mind.",
+      icon: SearchSmall,
+    },
   ];
   return (
-    <div className="flex h-full flex-col items-center justify-center px-4 text-center">
-      <div className="mb-3 font-display text-xl font-semibold tracking-tight text-foreground">
-        What can I help with?
-      </div>
-      <p className="mb-6 max-w-md text-sm leading-6 text-muted-foreground">
-        Issue a directive and I shall respond. Pick a model above to bias the active model.
-      </p>
-      <div className="flex w-full max-w-2xl flex-wrap justify-center gap-2">
-        {suggestions.map((s) => (
+    <div className="mx-auto flex min-h-full w-full flex-1 flex-col justify-center px-2 py-8 sm:px-4">
+      <section className="relative isolate overflow-hidden rounded-[28px] px-2 py-7 text-center sm:px-8 sm:py-10">
+        <div className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-60 w-[min(80vw,40rem)] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/[0.09] blur-[90px]" />
+        <img
+          src="/lord-icon.png"
+          alt="LORD AI"
+          className="mx-auto mb-5 h-[4.25rem] w-[4.25rem] object-contain"
+        />
+        <h1 className="font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+          Your intelligence, amplified.
+        </h1>
+        <p className="mt-3 text-base text-muted-foreground sm:text-lg">How can I help you today?</p>
+      </section>
+
+      <section
+        aria-label="Quick actions"
+        className="mx-auto grid w-full max-w-2xl grid-cols-1 gap-3 sm:grid-cols-2"
+      >
+        {quickActions.map(({ title, description, prompt, icon: Icon }, index) => (
           <button
-            key={s}
-            onClick={() => onPick(s)}
-            className="rounded-full border border-border bg-white/[0.035] px-3 py-2 text-left text-xs text-muted-foreground transition-[border-color,color,background-color,transform] duration-200 hover:-translate-y-px hover:border-primary/40 hover:bg-primary/[0.07] hover:text-foreground active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            key={title}
+            type="button"
+            onClick={() => onPick(prompt)}
+            className={cn(
+              "group flex min-h-[90px] items-start gap-3 rounded-2xl border border-border/70 p-4 text-left transition-[border-color,background-color,transform] hover:-translate-y-0.5 hover:border-primary/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70",
+              index === 0
+                ? "bg-gradient-to-br from-primary/[0.12] to-card/75"
+                : index === 1
+                  ? "bg-gradient-to-br from-sky-400/[0.09] to-card/75"
+                  : index === 2
+                    ? "bg-gradient-to-br from-indigo-400/[0.09] to-card/75"
+                    : "bg-gradient-to-br from-cyan-400/[0.09] to-card/75",
+            )}
           >
-            {s}
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/15 bg-primary/[0.08] text-primary">
+              <Icon className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-foreground">{title}</span>
+              <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                {description}
+              </span>
+            </span>
           </button>
         ))}
-      </div>
+      </section>
+
+      {conversations.length > 0 && (
+        <section aria-label="Recent conversations" className="mx-auto mt-8 w-full max-w-2xl">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold text-foreground">Recent conversations</h2>
+            <button
+              type="button"
+              onClick={onViewAll}
+              className="rounded-md px-2 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            >
+              View all
+            </button>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {conversations.map((conversation) => (
+              <button
+                key={conversation.id}
+                type="button"
+                onClick={() => onOpenConversation(conversation.id)}
+                className="min-w-0 rounded-xl border border-border/60 bg-card/55 px-3.5 py-3 text-left transition-colors hover:border-primary/30 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+              >
+                <span className="block truncate text-sm font-medium text-foreground">
+                  {conversation.title || "Untitled conversation"}
+                </span>
+                <span className="mt-1 block truncate text-xs text-muted-foreground">
+                  {previews[conversation.id] || "Open this conversation"}
+                </span>
+                <span className="mt-2 block text-[11px] text-muted-foreground/75">
+                  {new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(
+                    new Date(conversation.last_message_at || conversation.updated_at),
+                  )}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

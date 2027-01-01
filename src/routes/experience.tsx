@@ -28,7 +28,6 @@ import {
   Sparkles,
   Target,
   UserRound,
-  ChartNoAxesCombined,
   Users,
   Workflow,
 } from "lucide-react";
@@ -531,14 +530,6 @@ export function FeatureBentoGrid() {
       description:
         "Search across conversations, messages, memories, knowledge, notes, tasks, artifacts, and documents.",
       href: "/search",
-    },
-    {
-      icon: ChartNoAxesCombined,
-      tag: "OVERVIEW",
-      title: "Dashboards & Activity",
-      description:
-        "Review workspace statistics and the recent activity feed in a dedicated dashboard view.",
-      href: "/dashboards",
     },
     {
       icon: Sparkles,

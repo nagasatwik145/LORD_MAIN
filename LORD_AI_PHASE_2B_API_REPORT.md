@@ -9,7 +9,7 @@
 - Inspected **90 API route modules** (the API directory also has four non-route chat helper modules/tests).
 - Ran **15 existing test files: 65 tests passed, 0 failed** using the already installed Vitest binary.
 - Tests used mocks, in-memory helpers, schemas, and source-contract assertions. Even the PhonePe tests inject a fake `fetch`; no payment/provider request was sent.
-- Found **no direct HTTP handler test suite** for the 90 route modules. Existing tests cover shared auth/session/health/validation helpers and selected route wiring, not complete request-to-response behavior.
+- Found **no direct HTTP handler test suite** for the 89 route modules. Existing tests cover shared auth/session/health/validation helpers and selected route wiring, not complete request-to-response behavior.
 - No live API tests were run. No source files or pre-existing Git changes were altered.
 
 ## Authentication model and critical endpoints
@@ -81,7 +81,7 @@ Result: **15 test files passed; 65 tests passed; 0 failed; duration 6.90s.** All
 
 ## API routes without automated handler tests
 
-No dedicated HTTP request/response tests were found for any of the **90 route modules**. The tests listed above assert helpers, schemas, source contracts, or middleware registration. The following route handlers therefore remain **NOT TESTED**; suggested baseline for each is a mocked route test covering auth, invalid/missing input, expected status/body, and proof that downstream dependencies are not called on rejection.
+No dedicated HTTP request/response tests were found for any of the **89 route modules**. The tests listed above assert helpers, schemas, source contracts, or middleware registration. The following route handlers therefore remain **NOT TESTED**; suggested baseline for each is a mocked route test covering auth, invalid/missing input, expected status/body, and proof that downstream dependencies are not called on rejection.
 
 | Route handlers lacking direct tests | Methods | Auth from source |
 | --- | --- | --- |
@@ -95,7 +95,7 @@ No dedicated HTTP request/response tests were found for any of the **90 route mo
 | `/api/canvas/`; `/api/canvas/stream`; `/api/canvas/versions` | GET/POST/PATCH/DELETE; POST; GET | Supabase |
 | `/api/chat/ocr`; `/api/command-palette/search` | POST; GET | Supabase |
 | `/api/community/creators/$name`; `/api/community/public/$slug` | GET | Public |
-| `/api/dashboards/`; `/api/developer-lab/history` | GET; GET/POST | Supabase |
+| `/api/developer-lab/history` | GET/POST | Supabase |
 | `/api/guest/session` | GET/POST | Public session bootstrap/status; signed guest cookie afterward |
 | `/api/images/$id`; `/api/images/generate` | GET/DELETE; POST | Supabase |
 | `/api/knowledge/$id`; `/api/knowledge/`; `/api/knowledge/upload` | GET/DELETE; GET; POST | Supabase |

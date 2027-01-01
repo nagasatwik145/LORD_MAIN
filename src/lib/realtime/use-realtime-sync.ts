@@ -95,9 +95,13 @@ export function useRealtimeSync(userId: string | null | undefined): void {
     const offSettings = manager.on("memory_settings", () => {
       qc.invalidateQueries({ queryKey: ["memory_settings", userId] });
     });
+    const offUserSettings = manager.on("user_settings", () => {
+      qc.invalidateQueries({ queryKey: ["user_settings"], exact: true });
+    });
     return () => {
       offMemories();
       offSettings();
+      offUserSettings();
     };
   }, [manager, qc, userId]);
 }

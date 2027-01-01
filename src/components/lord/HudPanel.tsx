@@ -5,11 +5,19 @@ interface HudPanelProps {
   title: string;
   subtitle?: string;
   className?: string;
+  contentClassName?: string;
   action?: ReactNode;
   children: ReactNode;
 }
 
-export function HudPanel({ title, subtitle, className, action, children }: HudPanelProps) {
+export function HudPanel({
+  title,
+  subtitle,
+  className,
+  contentClassName,
+  action,
+  children,
+}: HudPanelProps) {
   return (
     <div
       className={cn(
@@ -26,7 +34,7 @@ export function HudPanel({ title, subtitle, className, action, children }: HudPa
         </div>
         {action}
       </div>
-      <div className="text-sm">{children}</div>
+      <div className={cn("text-sm", contentClassName)}>{children}</div>
     </div>
   );
 }

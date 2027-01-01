@@ -21,12 +21,12 @@ import {
 
 /** Full navigation available on the website. */
 export const APP_NAVIGATION = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard },
+  { to: "/chat", label: "Home", icon: MessageSquare },
+  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/command-center", label: "Daily Briefing", icon: Bell },
   { to: "/projects", label: "Projects", icon: FolderOpen },
   { to: "/anything-studio", label: "Anything Studio", icon: Sparkles },
   { to: "/developer-lab", label: "Developer Lab", icon: TerminalSquare },
-  { to: "/chat", label: "Chat", icon: MessageSquare },
   { to: "/memory", label: "Memory & Knowledge", icon: Brain },
   { to: "/what-if", label: "What-If Lab", icon: Scale },
   { to: "/study", label: "Study", icon: GraduationCap },
@@ -43,8 +43,8 @@ export const APP_NAVIGATION = [
 
 /** Exactly seven approved sections for Android navigation. */
 export const ANDROID_NAVIGATION = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard },
-  { to: "/chat", label: "Chat", icon: MessageSquare },
+  { to: "/chat", label: "Home", icon: MessageSquare },
+  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/memory", label: "Memory", icon: Brain },
   { to: "/command-center", label: "Command Center", icon: Bell },
   { to: "/study", label: "Study", icon: GraduationCap },
@@ -61,7 +61,7 @@ const activeNavigation =
     : APP_NAVIGATION;
 
 export const PRIMARY_NAVIGATION = ANDROID_NAVIGATION.filter(({ to }) =>
-  ["/", "/chat", "/study"].includes(to),
+  ["/chat", "/dashboard", "/study"].includes(to),
 );
 
 export const SECONDARY_NAVIGATION = ANDROID_NAVIGATION.filter(

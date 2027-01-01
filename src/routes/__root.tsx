@@ -12,6 +12,7 @@ import { useEffect, type ReactNode, useRef, useState } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { getStartupErrorDetails } from "../lib/startup-error";
 import { WakeWordProvider } from "../components/lord/WakeWordProvider";
 import { FloatingWakeAssistant } from "../components/lord/FloatingWakeAssistant";
 import { AppContextProvider } from "../components/lord/AppContextProvider";
@@ -89,32 +90,16 @@ function NotFoundComponent() {
 }
 
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
-  const displayError = error instanceof Error ? error : new Error(String(error));
-  const rawMessage = displayError.message;
-  const missingApiBase = rawMessage.includes("VITE_API_BASE_URL");
-  const networkFailure = /network|fetch|load failed|cors/i.test(rawMessage);
-  const userMessage = missingApiBase
-    ? "This Android build is missing its secure server address. Reinstall an updated app build."
-    : networkFailure
-      ? "LORD AI could not connect to its server. Check your connection and try again."
-      : "LORD AI hit an unexpected startup error. Try again, or contact support with the diagnostic code below.";
-  const diagnosticCode = `STARTUP-${
-    displayError.name
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, "")
-      .slice(0, 12) || "ERROR"
-  }`;
+  const details = getStartupErrorDetails(error);
   console.error("[startup] root error boundary", {
-    diagnosticCode,
-    errorName: displayError.name.slice(0, 80),
-    failureType: missingApiBase ? "api_base_missing" : networkFailure ? "network" : "unexpected",
+    ...details,
   });
   const router = useRouter();
   useEffect(() => {
-    reportLovableError(new Error(diagnosticCode), {
+    reportLovableError(new Error(details.diagnosticCode), {
       boundary: "tanstack_root_error_component",
     });
-  }, [diagnosticCode]);
+  }, [details.diagnosticCode]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -122,9 +107,9 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
           This page didn't load
         </h1>
-        <p className="mt-2 text-sm text-muted-foreground">{userMessage}</p>
+        <p className="mt-2 text-sm text-muted-foreground">{details.userMessage}</p>
         <p className="mt-2 text-xs text-muted-foreground" role="note">
-          Diagnostic code: {diagnosticCode}
+          Diagnostic code: {details.diagnosticCode}
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button

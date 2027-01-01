@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArrowUpRight, CircleHelp, Mic, MicOff, Pause, Radio, VolumeX, X } from "lucide-react";
+import { ArrowUpRight, CircleHelp, Mic, MicOff, Minus, Pause, Radio, VolumeX } from "lucide-react";
 import { useWakeWord } from "./WakeWordProvider";
 
 function stateLabel(state: ReturnType<typeof useWakeWord>["state"]) {
@@ -49,6 +49,10 @@ export function FloatingWakeAssistant() {
 
   const tooltipText =
     "Microphone access lets your browser speech service hear your voice while active.";
+
+  useEffect(() => {
+    if (state === "error" || state === "paused") setExpanded(true);
+  }, [state]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -202,14 +206,14 @@ export function FloatingWakeAssistant() {
             <button
               type="button"
               onClick={() => setExpanded((value) => !value)}
-              aria-label={expanded ? "Collapse voice controls" : "Expand voice controls"}
+              aria-label={expanded ? "Minimize voice controls" : "Expand voice controls"}
               className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-white/60 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200"
             >
-              {expanded ? <X className="h-4 w-4" /> : <Radio className="h-4 w-4" />}
+              {expanded ? <Minus className="h-4 w-4" /> : <Radio className="h-4 w-4" />}
             </button>
           </div>
 
-          {(expanded || state === "paused" || state === "error") && (
+          {expanded && (
             <div className="border-t border-white/10 px-3.5 pb-3.5 pt-3">
               {active ? (
                 <>

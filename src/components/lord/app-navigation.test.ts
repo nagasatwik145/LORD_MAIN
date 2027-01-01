@@ -11,13 +11,15 @@ describe("app navigation", () => {
     expect(APP_NAVIGATION.find(({ label }) => label === "Health Center")?.to).toBe(
       "/observability",
     );
+    expect(APP_NAVIGATION.find(({ label }) => label === "Home")?.to).toBe("/chat");
+    expect(APP_NAVIGATION.find(({ label }) => label === "Dashboard")?.to).toBe("/dashboard");
   });
 
   it("contains exactly the seven approved sections for Android navigation", () => {
     const androidDestinations = ANDROID_NAVIGATION.map(({ to }) => to);
     expect(androidDestinations).toEqual([
-      "/",
       "/chat",
+      "/dashboard",
       "/memory",
       "/command-center",
       "/study",

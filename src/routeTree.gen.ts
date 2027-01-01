@@ -75,7 +75,6 @@ import { Route as AuthenticatedCommandCenterPcRouteImport } from './routes/_auth
 import { Route as AuthenticatedCommandCenterSettingsRouteImport } from './routes/_authenticated/command-center/settings'
 import { Route as AuthenticatedCommandCenterSmartHomeRouteImport } from './routes/_authenticated/command-center/smart-home'
 import { Route as AuthenticatedCommandCenterVisionRouteImport } from './routes/_authenticated/command-center/vision'
-import { Route as AuthenticatedDashboardsIndexRouteImport } from './routes/_authenticated/dashboards/index'
 import { Route as AuthenticatedKnowledge2IndexRouteImport } from './routes/_authenticated/knowledge2/index'
 import { Route as AuthenticatedObservabilityIndexRouteImport } from './routes/_authenticated/observability/index'
 import { Route as AuthenticatedProjectsIndexRouteImport } from './routes/_authenticated/projects/index'
@@ -95,7 +94,6 @@ import { Route as ApiCanvasStreamRouteImport } from './routes/api/canvas/stream'
 import { Route as ApiCanvasVersionsRouteImport } from './routes/api/canvas/versions'
 import { Route as ApiChatOcrRouteImport } from './routes/api/chat/ocr'
 import { Route as ApiCommandPaletteSearchRouteImport } from './routes/api/command-palette/search'
-import { Route as ApiDashboardsIndexRouteImport } from './routes/api/dashboards/index'
 import { Route as ApiDeveloperLabHistoryRouteImport } from './routes/api/developer-lab/history'
 import { Route as ApiGuestSessionRouteImport } from './routes/api/guest/session'
 import { Route as ApiImagesIdRouteImport } from './routes/api/images/$id'
@@ -503,12 +501,6 @@ const AuthenticatedCommandCenterVisionRoute =
     path: '/vision',
     getParentRoute: () => AuthenticatedCommandCenterRouteRoute,
   } as any)
-const AuthenticatedDashboardsIndexRoute =
-  AuthenticatedDashboardsIndexRouteImport.update({
-    id: '/dashboards/',
-    path: '/dashboards/',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
 const AuthenticatedKnowledge2IndexRoute =
   AuthenticatedKnowledge2IndexRouteImport.update({
     id: '/knowledge2/',
@@ -605,11 +597,6 @@ const ApiChatOcrRoute = ApiChatOcrRouteImport.update({
 const ApiCommandPaletteSearchRoute = ApiCommandPaletteSearchRouteImport.update({
   id: '/api/command-palette/search',
   path: '/api/command-palette/search',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiDashboardsIndexRoute = ApiDashboardsIndexRouteImport.update({
-  id: '/api/dashboards/',
-  path: '/api/dashboards/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiDeveloperLabHistoryRoute = ApiDeveloperLabHistoryRouteImport.update({
@@ -1033,12 +1020,10 @@ export interface FileRoutesByFullPath {
   '/community/creators/$name': typeof CommunityCreatorsNameRoute
   '/canvas/': typeof AuthenticatedCanvasIndexRoute
   '/command-center/': typeof AuthenticatedCommandCenterIndexRoute
-  '/dashboards/': typeof AuthenticatedDashboardsIndexRoute
   '/knowledge2/': typeof AuthenticatedKnowledge2IndexRoute
   '/observability/': typeof AuthenticatedObservabilityIndexRoute
   '/projects/': typeof AuthenticatedProjectsIndexRoute
   '/api/canvas/': typeof ApiCanvasIndexRoute
-  '/api/dashboards/': typeof ApiDashboardsIndexRoute
   '/api/knowledge/': typeof ApiKnowledgeIndexRoute
   '/api/projects/': typeof ApiProjectsIndexRoute
   '/api/study-plans/': typeof ApiStudyPlansIndexRoute
@@ -1179,12 +1164,10 @@ export interface FileRoutesByTo {
   '/community/creators/$name': typeof CommunityCreatorsNameRoute
   '/canvas': typeof AuthenticatedCanvasIndexRoute
   '/command-center': typeof AuthenticatedCommandCenterIndexRoute
-  '/dashboards': typeof AuthenticatedDashboardsIndexRoute
   '/knowledge2': typeof AuthenticatedKnowledge2IndexRoute
   '/observability': typeof AuthenticatedObservabilityIndexRoute
   '/projects': typeof AuthenticatedProjectsIndexRoute
   '/api/canvas': typeof ApiCanvasIndexRoute
-  '/api/dashboards': typeof ApiDashboardsIndexRoute
   '/api/knowledge': typeof ApiKnowledgeIndexRoute
   '/api/projects': typeof ApiProjectsIndexRoute
   '/api/study-plans': typeof ApiStudyPlansIndexRoute
@@ -1328,12 +1311,10 @@ export interface FileRoutesById {
   '/community/creators/$name': typeof CommunityCreatorsNameRoute
   '/_authenticated/canvas/': typeof AuthenticatedCanvasIndexRoute
   '/_authenticated/command-center/': typeof AuthenticatedCommandCenterIndexRoute
-  '/_authenticated/dashboards/': typeof AuthenticatedDashboardsIndexRoute
   '/_authenticated/knowledge2/': typeof AuthenticatedKnowledge2IndexRoute
   '/_authenticated/observability/': typeof AuthenticatedObservabilityIndexRoute
   '/_authenticated/projects/': typeof AuthenticatedProjectsIndexRoute
   '/api/canvas/': typeof ApiCanvasIndexRoute
-  '/api/dashboards/': typeof ApiDashboardsIndexRoute
   '/api/knowledge/': typeof ApiKnowledgeIndexRoute
   '/api/projects/': typeof ApiProjectsIndexRoute
   '/api/study-plans/': typeof ApiStudyPlansIndexRoute
@@ -1477,12 +1458,10 @@ export interface FileRouteTypes {
     | '/community/creators/$name'
     | '/canvas/'
     | '/command-center/'
-    | '/dashboards/'
     | '/knowledge2/'
     | '/observability/'
     | '/projects/'
     | '/api/canvas/'
-    | '/api/dashboards/'
     | '/api/knowledge/'
     | '/api/projects/'
     | '/api/study-plans/'
@@ -1623,12 +1602,10 @@ export interface FileRouteTypes {
     | '/community/creators/$name'
     | '/canvas'
     | '/command-center'
-    | '/dashboards'
     | '/knowledge2'
     | '/observability'
     | '/projects'
     | '/api/canvas'
-    | '/api/dashboards'
     | '/api/knowledge'
     | '/api/projects'
     | '/api/study-plans'
@@ -1771,12 +1748,10 @@ export interface FileRouteTypes {
     | '/community/creators/$name'
     | '/_authenticated/canvas/'
     | '/_authenticated/command-center/'
-    | '/_authenticated/dashboards/'
     | '/_authenticated/knowledge2/'
     | '/_authenticated/observability/'
     | '/_authenticated/projects/'
     | '/api/canvas/'
-    | '/api/dashboards/'
     | '/api/knowledge/'
     | '/api/projects/'
     | '/api/study-plans/'
@@ -1877,7 +1852,6 @@ export interface RootRouteChildren {
   ApiVoiceTtsRoute: typeof ApiVoiceTtsRoute
   CommunityCreatorsNameRoute: typeof CommunityCreatorsNameRoute
   ApiCanvasIndexRoute: typeof ApiCanvasIndexRoute
-  ApiDashboardsIndexRoute: typeof ApiDashboardsIndexRoute
   ApiKnowledgeIndexRoute: typeof ApiKnowledgeIndexRoute
   ApiProjectsIndexRoute: typeof ApiProjectsIndexRoute
   ApiStudyPlansIndexRoute: typeof ApiStudyPlansIndexRoute
@@ -2359,13 +2333,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCommandCenterVisionRouteImport
       parentRoute: typeof AuthenticatedCommandCenterRouteRoute
     }
-    '/_authenticated/dashboards/': {
-      id: '/_authenticated/dashboards/'
-      path: '/dashboards'
-      fullPath: '/dashboards/'
-      preLoaderRoute: typeof AuthenticatedDashboardsIndexRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
     '/_authenticated/knowledge2/': {
       id: '/_authenticated/knowledge2/'
       path: '/knowledge2'
@@ -2497,13 +2464,6 @@ declare module '@tanstack/react-router' {
       path: '/api/command-palette/search'
       fullPath: '/api/command-palette/search'
       preLoaderRoute: typeof ApiCommandPaletteSearchRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/dashboards/': {
-      id: '/api/dashboards/'
-      path: '/api/dashboards'
-      fullPath: '/api/dashboards/'
-      preLoaderRoute: typeof ApiDashboardsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/developer-lab/history': {
@@ -2993,7 +2953,6 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedCanvasIdRoute: typeof AuthenticatedCanvasIdRoute
   AuthenticatedProjectsIdRoute: typeof AuthenticatedProjectsIdRoute
   AuthenticatedCanvasIndexRoute: typeof AuthenticatedCanvasIndexRoute
-  AuthenticatedDashboardsIndexRoute: typeof AuthenticatedDashboardsIndexRoute
   AuthenticatedKnowledge2IndexRoute: typeof AuthenticatedKnowledge2IndexRoute
   AuthenticatedObservabilityIndexRoute: typeof AuthenticatedObservabilityIndexRoute
   AuthenticatedProjectsIndexRoute: typeof AuthenticatedProjectsIndexRoute
@@ -3032,7 +2991,6 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedCanvasIdRoute: AuthenticatedCanvasIdRoute,
   AuthenticatedProjectsIdRoute: AuthenticatedProjectsIdRoute,
   AuthenticatedCanvasIndexRoute: AuthenticatedCanvasIndexRoute,
-  AuthenticatedDashboardsIndexRoute: AuthenticatedDashboardsIndexRoute,
   AuthenticatedKnowledge2IndexRoute: AuthenticatedKnowledge2IndexRoute,
   AuthenticatedObservabilityIndexRoute: AuthenticatedObservabilityIndexRoute,
   AuthenticatedProjectsIndexRoute: AuthenticatedProjectsIndexRoute,
@@ -3197,7 +3155,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiVoiceTtsRoute: ApiVoiceTtsRoute,
   CommunityCreatorsNameRoute: CommunityCreatorsNameRoute,
   ApiCanvasIndexRoute: ApiCanvasIndexRoute,
-  ApiDashboardsIndexRoute: ApiDashboardsIndexRoute,
   ApiKnowledgeIndexRoute: ApiKnowledgeIndexRoute,
   ApiProjectsIndexRoute: ApiProjectsIndexRoute,
   ApiStudyPlansIndexRoute: ApiStudyPlansIndexRoute,

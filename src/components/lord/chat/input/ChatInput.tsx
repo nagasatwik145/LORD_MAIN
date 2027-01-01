@@ -347,11 +347,11 @@ export function ChatInput({
         animate={{ scale: dragging ? 1.01 : 1 }}
         transition={{ duration: 0.18, ease: "easeInOut" }}
         className={cn(
-          "chat-composer relative flex flex-col gap-2 rounded-3xl border bg-slate-950/75 px-3 py-2.5 shadow-[0_10px_30px_rgba(0,0,0,0.22)] backdrop-blur-xl transition-[border-color,box-shadow,background-color] duration-200 md:px-4 md:py-2",
-          attachments.length > 0 || activeTool ? "md:rounded-2xl" : "md:rounded-[26px]",
+          "chat-composer relative flex flex-col gap-2 rounded-2xl border bg-card/95 px-3 py-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.18)] transition-[border-color,box-shadow,background-color] duration-200 md:px-4 md:py-2",
+          attachments.length > 0 || activeTool ? "md:rounded-2xl" : "md:rounded-[22px]",
           dragging
-            ? "border-primary/60 shadow-[0_0_0_2px_rgba(66,133,244,0.16),0_12px_32px_rgba(0,0,0,0.24)]"
-            : "border-white/10 hover:border-white/15 focus-within:border-primary/40 focus-within:shadow-[0_0_0_2px_rgba(66,133,244,0.08),0_12px_32px_rgba(0,0,0,0.24)]",
+            ? "border-primary/55 ring-2 ring-primary/10"
+            : "border-border hover:border-primary/25 focus-within:border-primary/45 focus-within:ring-2 focus-within:ring-primary/10",
         )}
       >
         <AnimatePresence>
@@ -453,7 +453,7 @@ export function ChatInput({
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             rows={1}
-            placeholder="Ask LordAI anything..."
+            placeholder="Message LORD AI..."
             aria-label="Message LORD AI"
             aria-describedby="chat-input-hint"
             className="max-h-40 min-h-[44px] min-w-0 flex-1 resize-none bg-transparent px-1 py-2.5 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground/90 max-[480px]:order-first max-[480px]:basis-full"

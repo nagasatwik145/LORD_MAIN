@@ -55,6 +55,11 @@ import {
 import { Link } from "@tanstack/react-router";
 import { authenticatedFetch } from "@/lib/authenticated-fetch";
 import { selectedVoiceIdFromSettings, withSelectedVoiceId } from "@/lib/voice/selection";
+import {
+  voiceThemeAccent,
+  voiceThemeFromId,
+  voiceThemeHasScheduledLightning,
+} from "@/lib/voice/voice-theme";
 import { requestVoicePreview } from "@/lib/voice/voice-preview";
 import { toast } from "sonner";
 import { useWakeWord } from "@/components/lord/WakeWordProvider";
@@ -285,7 +290,14 @@ function SettingsPage() {
   const [defaultMode, setDefaultMode] = useState("balanced");
   const [voiceRate, setVoiceRate] = useState(DEFAULT_VOICE_RATE);
   const [autoSpeak, setAutoSpeak] = useState(true);
-  const voiceId = selectedVoiceIdFromSettings(data);
+  const [voiceAnimationsEnabled, setVoiceAnimationsEnabled] = useState(true);
+  const [voiceAnimationIntensity, setVoiceAnimationIntensity] = useState<
+    "off" | "subtle" | "balanced" | "dramatic"
+  >("subtle");
+  const [savingVoiceTheme, setSavingVoiceTheme] = useState(false);
+  const [optimisticVoiceId, setOptimisticVoiceId] = useState<string | null>(null);
+  const voiceId = optimisticVoiceId ?? selectedVoiceIdFromSettings(data);
+  const [themePreviewVoiceId, setThemePreviewVoiceId] = useState<string | null>(null);
   const [loadingPreviewVoiceId, setLoadingPreviewVoiceId] = useState<string | null>(null);
   const [playingPreviewVoiceId, setPlayingPreviewVoiceId] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<{ voiceId: string; message: string } | null>(
@@ -322,11 +334,15 @@ function SettingsPage() {
       voice_id: string | null;
       notifications_enabled: boolean;
       theme: string;
+      voice_animations_enabled?: boolean;
+      voice_animation_intensity?: "off" | "subtle" | "balanced" | "dramatic";
     };
     setDefaultMode(settings.default_mode ?? "balanced");
     setVoiceRate(Number(settings.voice_rate ?? DEFAULT_VOICE_RATE));
     setAutoSpeak(settings.auto_speak ?? true);
     setNotifications(settings.notifications_enabled ?? true);
+    setVoiceAnimationsEnabled(settings.voice_animations_enabled ?? true);
+    setVoiceAnimationIntensity(settings.voice_animation_intensity ?? "subtle");
     const savedTheme = settings.theme ?? "dark";
     setTheme(savedTheme);
     if (typeof window !== "undefined") {
@@ -339,6 +355,31 @@ function SettingsPage() {
       document.documentElement.classList.toggle("dark", savedTheme !== "light");
     }
   }, [data]);
+
+  const saveVoiceThemePreference = async (
+    update:
+      | { voice_animations_enabled: boolean }
+      | { voice_animation_intensity: "off" | "subtle" | "balanced" | "dramatic" },
+  ) => {
+    const previousEnabled = voiceAnimationsEnabled;
+    const previousIntensity = voiceAnimationIntensity;
+    if ("voice_animations_enabled" in update) {
+      setVoiceAnimationsEnabled(update.voice_animations_enabled);
+    } else {
+      setVoiceAnimationIntensity(update.voice_animation_intensity);
+    }
+    setSavingVoiceTheme(true);
+    try {
+      await saveSettings({ data: update });
+      await qc.invalidateQueries({ queryKey: ["user_settings"] });
+    } catch {
+      setVoiceAnimationsEnabled(previousEnabled);
+      setVoiceAnimationIntensity(previousIntensity);
+      toast.error("Could not save voice theme preferences.");
+    } finally {
+      setSavingVoiceTheme(false);
+    }
+  };
 
   const cleanupPreview = useCallback(() => {
     previewRequestIdRef.current += 1;
@@ -359,6 +400,29 @@ function SettingsPage() {
   }, []);
 
   useEffect(() => () => cleanupPreview(), [cleanupPreview]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const theme = voiceThemeFromId(themePreviewVoiceId ?? voiceId);
+    root.dataset.voiceTheme = theme;
+    root.dataset.voiceAnimations =
+      voiceAnimationsEnabled &&
+      voiceAnimationIntensity !== "off" &&
+      voiceThemeHasScheduledLightning(theme)
+        ? "on"
+        : "off";
+    root.dataset.voiceAnimationIntensity = voiceAnimationIntensity;
+    return () => {
+      const savedTheme = voiceThemeFromId(voiceId);
+      root.dataset.voiceTheme = savedTheme;
+      root.dataset.voiceAnimations =
+        voiceAnimationsEnabled &&
+        voiceAnimationIntensity !== "off" &&
+        voiceThemeHasScheduledLightning(savedTheme)
+          ? "on"
+          : "off";
+    };
+  }, [themePreviewVoiceId, voiceId, voiceAnimationsEnabled, voiceAnimationIntensity]);
 
   const { data: memories = [], isLoading: memoriesLoading } = useMemories(user?.id);
   const { data: memorySettings } = useMemorySettings(user?.id);
@@ -408,27 +472,32 @@ function SettingsPage() {
     onMutate: async (nextVoiceId: string) => {
       setVoiceSelectionError("");
       const previousSettings = qc.getQueryData(["user_settings"]);
-      const pendingSettingsQuery = qc.cancelQueries({ queryKey: ["user_settings"] });
-      // Update the shared source of truth before awaiting cancellation so the
-      // selected indicator changes in the same interaction as the card click.
+      // Cancel first because React Query can restore the pre-fetch snapshot
+      // when an in-flight query is cancelled.
+      await qc.cancelQueries({ queryKey: ["user_settings"] });
       qc.setQueryData(["user_settings"], withSelectedVoiceId(previousSettings, nextVoiceId));
-      await pendingSettingsQuery;
       return { previousSettings };
     },
     onSuccess: (nextVoiceId) => {
+      setThemePreviewVoiceId(null);
+      setOptimisticVoiceId(null);
       qc.setQueryData(["user_settings"], (previous: unknown) =>
         withSelectedVoiceId(previous, nextVoiceId),
       );
       void qc.invalidateQueries({ queryKey: ["user_settings"] });
       toast.success("Voice preference saved");
     },
-    onError: (_error, _nextVoiceId, context) => {
+    onError: (error, _nextVoiceId, context) => {
+      setOptimisticVoiceId(null);
       if (context?.previousSettings === undefined) {
         qc.removeQueries({ queryKey: ["user_settings"], exact: true });
       } else {
         qc.setQueryData(["user_settings"], context.previousSettings);
       }
-      const message = "Could not save the voice choice. Check your connection and try again.";
+      const message =
+        error instanceof Error && error.message
+          ? `Could not save the voice choice: ${error.message}`
+          : "Could not save the voice choice. Check your connection and try again.";
       setVoiceSelectionError(message);
       toast.error(message);
       void qc.invalidateQueries({ queryKey: ["user_settings"] });
@@ -884,7 +953,18 @@ function SettingsPage() {
                             >
                               <div className="flex flex-1 items-start justify-between gap-3">
                                 <div className="min-w-0">
-                                  <h3 className="font-medium text-foreground">{voice.name}</h3>
+                                  <div className="flex items-center gap-2">
+                                    <span
+                                      aria-hidden="true"
+                                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                      style={{
+                                        backgroundColor: voiceThemeAccent(
+                                          voiceThemeFromId(voice.id),
+                                        ),
+                                      }}
+                                    />
+                                    <h3 className="font-medium text-foreground">{voice.name}</h3>
+                                  </div>
                                   <span className="mt-1 inline-flex rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-primary">
                                     ASSISTANT
                                   </span>
@@ -920,7 +1000,24 @@ function SettingsPage() {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => voiceMutation.mutate(voice.id)}
+                                  aria-pressed={themePreviewVoiceId === voice.id}
+                                  onClick={() =>
+                                    setThemePreviewVoiceId((current) =>
+                                      current === voice.id ? null : voice.id,
+                                    )
+                                  }
+                                  className="inline-flex min-h-10 items-center rounded-full border border-border/70 px-3.5 text-sm text-muted-foreground transition hover:border-primary/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                                >
+                                  {themePreviewVoiceId === voice.id
+                                    ? "Stop theme preview"
+                                    : "Preview theme"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOptimisticVoiceId(voice.id);
+                                    voiceMutation.mutate(voice.id);
+                                  }}
                                   disabled={selected || voiceMutation.isPending}
                                   aria-pressed={selected}
                                   className="inline-flex min-h-10 items-center rounded-full bg-primary px-3.5 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-default disabled:opacity-60"
@@ -973,6 +1070,37 @@ function SettingsPage() {
                     subtitle="Choose the dark or light display theme"
                     summary={`Theme: ${theme === "dark" ? "Dark" : "Light"}`}
                   >
+                    <div className="mb-4 grid gap-4 rounded-xl border border-border/70 bg-card/45 p-4 sm:grid-cols-2">
+                      <SettingsToggle
+                        icon={Activity}
+                        label="Voice theme animations"
+                        description="Apply brief lightning accents to supported voice themes."
+                        checked={voiceAnimationsEnabled}
+                        disabled={savingVoiceTheme}
+                        onChange={(enabled) =>
+                          void saveVoiceThemePreference({ voice_animations_enabled: enabled })
+                        }
+                      />
+                      <label className="grid content-center gap-2 text-sm">
+                        <span className="font-medium text-foreground">Animation intensity</span>
+                        <select
+                          value={voiceAnimationIntensity}
+                          disabled={savingVoiceTheme}
+                          onChange={(event) =>
+                            void saveVoiceThemePreference({
+                              voice_animation_intensity: event.target.value as
+                                "off" | "subtle" | "balanced" | "dramatic",
+                            })
+                          }
+                          className="min-h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:opacity-60"
+                        >
+                          <option value="off">Off</option>
+                          <option value="subtle">Subtle</option>
+                          <option value="balanced">Balanced</option>
+                          <option value="dramatic">Dramatic</option>
+                        </select>
+                      </label>
+                    </div>
                     <div className="relative">
                       <p className="mb-2 text-xs uppercase tracking-wider text-muted-foreground">
                         Theme

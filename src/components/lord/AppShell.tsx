@@ -6,7 +6,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { User } from "@supabase/supabase-js";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
-import { ParticleField } from "./ParticleField";
 import { HealthHud } from "./HealthHud";
 import { NavigationDock } from "./NavigationDock";
 import { Capacitor } from "@capacitor/core";
@@ -16,7 +15,7 @@ import { isAuthorizedHealthCenterUser } from "@/lib/health-center-access";
 
 const activeNavigation = Capacitor.isNativePlatform() ? ANDROID_NAVIGATION : APP_NAVIGATION;
 const PRIMARY_NAVIGATION = activeNavigation.filter(({ to }) =>
-  ["/", "/chat", "/study"].includes(to),
+  ["/chat", "/dashboard", "/study"].includes(to),
 );
 const SECONDARY_NAVIGATION = activeNavigation.filter(
   (item) => !PRIMARY_NAVIGATION.some((primary) => primary.to === item.to),
@@ -142,43 +141,49 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isChatRoute = path === "/chat" || path.startsWith("/chat");
 
   return (
-    <div className="relative min-h-screen w-full overflow-x-hidden bg-background">
-      <ParticleField />
-      <div className="pointer-events-none fixed inset-0 -z-10 bg-grid opacity-[0.05]" />
-
+    <div
+      className={cn(
+        "relative w-full overflow-x-hidden bg-background",
+        isChatRoute ? "flex h-dvh min-h-0 flex-col" : "min-h-screen",
+      )}
+    >
       {/* Top mobile-safe header */}
-      <header className="mobile-safe-top sticky top-0 z-40 border-b border-sky-500/15 bg-background/85 backdrop-blur-xl">
+      <header className="mobile-safe-top sticky top-0 z-40 shrink-0 border-b border-border/70 bg-background/95 backdrop-blur-xl">
         <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 sm:gap-4 sm:px-6 md:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button
               onClick={() => setDrawerOpen(true)}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-sky-500/20 bg-slate-900/60 text-sky-400 transition-colors hover:bg-sky-500/10 hover:text-sky-300 md:hidden active:scale-95"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border bg-card text-muted-foreground transition-colors hover:border-primary/35 hover:text-primary md:hidden active:scale-95"
               aria-label="Open navigation"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <Link to="/" className="flex min-w-0 items-center gap-2.5">
+            <Link
+              to="/chat"
+              aria-label="LORD AI Home"
+              className="flex min-w-0 items-center gap-2.5"
+            >
               <motion.img
                 src="/lord-icon.png"
                 alt="LORD AI"
-                className="h-8 w-8 shrink-0 rounded-full object-contain shadow-[0_0_16px_rgba(14,165,255,0.6)]"
+                className="h-8 w-8 shrink-0 object-contain"
                 initial={reduceMotion ? false : { opacity: 0, scale: 0.94 }}
                 animate={{ opacity: 1, scale: 1 }}
                 whileTap={reduceMotion ? undefined : { scale: 0.95 }}
                 transition={{ duration: 0.2 }}
               />
-              <div className="min-w-0 leading-tight">
-                <div className="truncate font-display text-base font-bold tracking-[0.16em] text-white">
-                  LORD
-                </div>
-                <div className="text-[9px] font-semibold uppercase tracking-[0.38em] text-sky-400">
-                  AI
-                </div>
-              </div>
             </Link>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1 px-2 md:px-5">
+            <p className="truncate text-center text-xs font-medium text-muted-foreground md:text-left md:text-sm">
+              {isChatRoute
+                ? "Home"
+                : (activeNavigation.find((item) => item.to === path)?.label ?? "LORD AI")}
+            </p>
+          </div>
+
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             <AppCommandPalette />
             {user ? <UserMenu user={user} onSignOut={signOut} /> : <SignInButton />}
           </div>
@@ -191,7 +196,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         className={cn(
           "w-full",
           isChatRoute
-            ? "h-[calc(100dvh-57px)] overflow-hidden"
+            ? "min-h-0 flex-1 overflow-hidden md:pl-20"
             : "mobile-app-main px-4 pb-28 pt-4 sm:px-6 md:px-8 md:pb-10 md:pl-24",
         )}
       >
@@ -256,7 +261,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </div>
               <ul className="grid gap-1">
                 {visibleSecondaryNavigation.map(({ to, label, icon: Icon }) => {
-                  const active = to === "/" ? path === "/" : path.startsWith(to);
+                  const active = path === to || path.startsWith(`${to}/`);
                   return (
                     <li key={to}>
                       <Link
@@ -306,7 +311,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             style={{ gridTemplateColumns: `repeat(${PRIMARY_NAVIGATION.length}, minmax(0, 1fr))` }}
           >
             {PRIMARY_NAVIGATION.map(({ to, label, icon: Icon }) => {
-              const active = to === "/" ? path === "/" : path.startsWith(to);
+              const active = path === to || path.startsWith(`${to}/`);
               return (
                 <li key={to} className="min-w-0">
                   <Link

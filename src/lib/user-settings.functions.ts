@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { setResponseHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
@@ -9,6 +10,8 @@ const SettingsSchema = z.object({
   default_mode: z.enum(["fast", "balanced", "reasoning", "coding", "creative"]).optional(),
   voice_rate: z.number().min(0.5).max(2).optional(),
   voice_id: z.union([z.string().refine(isFishVoiceIdFormat), z.null()]).optional(),
+  voice_animations_enabled: z.boolean().optional(),
+  voice_animation_intensity: z.enum(["off", "subtle", "balanced", "dramatic"]).optional(),
   auto_speak: z.boolean().optional(),
   notifications_enabled: z.boolean().optional(),
   theme: z.enum(["dark", "light"]).optional(),
@@ -19,10 +22,15 @@ export type UserSettingsInput = z.infer<typeof SettingsSchema>;
 export const getUserSettings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
+    // Account settings are user-specific and must never be stored in browser,
+    // proxy, or service-worker caches.
+    setResponseHeader("Cache-Control", "private, no-store");
     const { supabase, userId } = context;
     const { data, error } = await supabase
       .from("user_settings")
-      .select("default_mode, voice_rate, voice_id, auto_speak, notifications_enabled, theme")
+      .select(
+        "default_mode, voice_rate, voice_id, auto_speak, notifications_enabled, theme, voice_animations_enabled, voice_animation_intensity",
+      )
       .eq("user_id", userId)
       .maybeSingle();
     if (error) {
@@ -34,6 +42,8 @@ export const getUserSettings = createServerFn({ method: "GET" })
         default_mode: "balanced",
         voice_rate: DEFAULT_VOICE_RATE,
         voice_id: null,
+        voice_animations_enabled: true,
+        voice_animation_intensity: "subtle",
         auto_speak: true,
         notifications_enabled: true,
         theme: "dark",

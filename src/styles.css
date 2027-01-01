@@ -72,8 +72,8 @@
   --radius: 1rem;
 
   /* Deep space background */
-  --background: #070b14;
-  --foreground: #eaf6ff;
+  --background: #070b16;
+  --foreground: #f1f5f9;
 
   --card: rgba(16, 27, 43, 0.88);
   --card-foreground: #eaf6ff;
@@ -82,8 +82,8 @@
   --popover-foreground: #eaf6ff;
 
   /* Official LORD AI identity */
-  --brand-blue: #0ea5ff;
-  --brand-blue-strong: #0077ff;
+  --brand-blue: #168bff;
+  --brand-blue-strong: #0875e1;
   --brand-red: #d92d4f;
   --primary: var(--brand-blue);
   --primary-foreground: #07131d;
@@ -100,7 +100,7 @@
   --destructive: oklch(0.65 0.24 25);
   --destructive-foreground: oklch(0.98 0 0);
 
-  --border: rgba(56, 189, 248, 0.14);
+  --border: rgba(103, 140, 185, 0.18);
   --input: rgba(16, 27, 43, 0.9);
   --ring: #22d3ee;
 
@@ -489,6 +489,33 @@ body {
   border-radius: 10px;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--color-primary);
+}
+
+.chat-history-scroll {
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.chat-history-scroll:hover,
+.chat-history-scroll:focus-within {
+  scrollbar-color: color-mix(in oklch, var(--color-border) 75%, transparent) transparent;
+}
+.chat-history-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.chat-history-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.chat-history-scroll::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: transparent;
+}
+.chat-history-scroll:hover::-webkit-scrollbar-thumb,
+.chat-history-scroll:focus-within::-webkit-scrollbar-thumb {
+  background: color-mix(in oklch, var(--color-border) 75%, transparent);
+}
+.chat-history-scroll:hover::-webkit-scrollbar-thumb:hover {
   background: var(--color-primary);
 }
 
@@ -1416,75 +1443,275 @@ body::after {
   }
 }
 
-
-
-/* =========================================================
-   LORD AI — CINEMATIC VISUAL UPGRADE
-   Append to the bottom of src/styles.css
-   ========================================================= */
-
-:root {
-  --lord-blue: #08aaff;
-  --lord-blue-bright: #39c5ff;
-  --lord-red: #f04459;
-  --lord-bg: #050a14;
-  --lord-surface: #0c1628;
-  --lord-surface-2: #111e33;
+/* Voice selection is the account-wide source for the application accent. */
+html[data-voice-theme="thunder"] {
+  --primary: #f5b82e;
+  --accent: #facc5b;
+  --hud: #f5b82e;
+  --hud-glow: #facc5b;
+}
+html[data-voice-theme="mischievous"] {
+  --primary: #29b66f;
+  --accent: #55d890;
+  --hud: #29b66f;
+  --hud-glow: #55d890;
+}
+html[data-voice-theme="love"] {
+  --primary: #e85b9c;
+  --accent: #f28bbb;
+  --hud: #e85b9c;
+  --hud-glow: #f28bbb;
+}
+html[data-voice-theme="devil"] {
+  --background: #070708;
+  --card: #111113;
+  --secondary: #19191c;
+  --primary: #dc3b4a;
+  --accent: #f15a66;
+  --hud: #dc3b4a;
+  --hud-glow: #f15a66;
+}
+html[data-voice-theme="doom"] {
+  --primary: #08bf7c;
+  --accent: #42d9a0;
+  --hud: #08bf7c;
+  --hud-glow: #42d9a0;
+}
+html[data-voice-theme="omnisent"] {
+  --primary: #e3434d;
+  --accent: #f4777e;
+  --hud: #e3434d;
+  --hud-glow: #f4777e;
 }
 
-/* Cinematic atmospheric background */
+html[data-voice-theme] {
+  --ring: var(--primary);
+  --gradient-hud: linear-gradient(135deg, var(--primary), var(--accent));
+  --gradient-radial: radial-gradient(
+    circle at 50% 50%,
+    color-mix(in srgb, var(--primary) 13%, transparent),
+    transparent 70%
+  );
+  --gradient-glow: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--primary) 18%, transparent),
+    transparent
+  );
+}
+
 body {
   background:
     radial-gradient(
-      ellipse at 18% 15%,
-      rgba(0, 105, 255, 0.15),
-      transparent 42%
+      ellipse at 50% -28%,
+      color-mix(in srgb, var(--primary) 7%, transparent),
+      transparent 55%
+    ),
+    var(--background);
+  transition:
+    background-color 220ms ease,
+    color 220ms ease;
+}
+
+.lord-voice-storm-overlay {
+  position: fixed;
+  z-index: 2147483000;
+  pointer-events: none;
+  inset: 0;
+  animation: lord-voice-storm-pulse 960ms ease-out both;
+  background: linear-gradient(
+    125deg,
+    transparent 20%,
+    color-mix(in srgb, var(--primary) 20%, transparent) 48%,
+    transparent 72%
+  );
+  box-shadow: inset 0 0 34px color-mix(in srgb, var(--primary) 32%, transparent);
+}
+
+.lord-voice-storm-overlay::before {
+  position: absolute;
+  top: 0;
+  left: 48%;
+  width: min(24vw, 15rem);
+  height: 88dvh;
+  content: "";
+  opacity: 0;
+  background: var(--primary);
+  clip-path: polygon(58% 0, 100% 0, 65% 37%, 88% 37%, 20% 100%, 39% 48%, 12% 48%);
+  filter: drop-shadow(0 0 12px var(--accent)) drop-shadow(0 0 34px var(--primary));
+  transform: skewX(-12deg);
+  animation: lord-voice-lightning 960ms steps(1, end) both;
+}
+
+.lord-voice-fog-test {
+  background:
+    radial-gradient(
+      ellipse at 0% 100%,
+      color-mix(in srgb, var(--primary) 36%, transparent),
+      transparent 58%
     ),
     radial-gradient(
-      ellipse at 85% 65%,
-      rgba(220, 35, 65, 0.075),
-      transparent 38%
-    ),
-    #050a14 !important;
+      ellipse at 100% 0%,
+      color-mix(in srgb, var(--primary) 28%, transparent),
+      transparent 54%
+    );
+  box-shadow: inset 0 0 90px color-mix(in srgb, var(--primary) 34%, transparent);
+  animation: lord-voice-fog-test 960ms ease-out both;
 }
 
-/* More refined page surfaces */
-.glass-panel,
-.hud-panel {
+.lord-voice-fog-test::before {
+  display: none;
+}
+
+html[data-voice-storm="on"] body::after {
+  position: fixed;
+  z-index: 70;
+  pointer-events: none;
+  inset: 0;
+  content: "";
+  opacity: 0;
+  background: linear-gradient(
+    125deg,
+    transparent 20%,
+    color-mix(in srgb, var(--primary) 14%, transparent) 48%,
+    transparent 72%
+  );
+  box-shadow: inset 0 0 28px color-mix(in srgb, var(--primary) 24%, transparent);
+}
+
+html[data-voice-fog="on"] body::after {
+  position: fixed;
+  z-index: 70;
+  pointer-events: none;
+  inset: 0;
+  content: "";
+  opacity: 0;
   background:
-    linear-gradient(
-      145deg,
-      rgba(17, 31, 53, 0.94),
-      rgba(7, 14, 27, 0.97)
-    ) !important;
-  border: 1px solid rgba(65, 165, 255, 0.19) !important;
-  border-radius: 20px !important;
-  box-shadow:
-    0 20px 65px rgba(0, 0, 0, 0.32),
-    inset 0 1px 0 rgba(255, 255, 255, 0.035) !important;
+    radial-gradient(
+      ellipse at 0% 100%,
+      color-mix(in srgb, var(--primary) 12%, transparent),
+      transparent 55%
+    ),
+    radial-gradient(
+      ellipse at 100% 0%,
+      color-mix(in srgb, var(--primary) 9%, transparent),
+      transparent 50%
+    );
+  animation: lord-voice-fog 18s ease-in-out infinite alternate;
 }
 
-/* Stronger LORD brand identity */
-.lord-brand-mark {
-  filter:
-    drop-shadow(0 0 7px rgba(0, 160, 255, 0.55))
-    drop-shadow(0 0 20px rgba(0, 100, 255, 0.18));
+html[data-voice-animation-intensity="subtle"] {
+  --voice-flash: 0.55;
+}
+html[data-voice-animation-intensity="balanced"] {
+  --voice-flash: 0.8;
+}
+html[data-voice-animation-intensity="dramatic"] {
+  --voice-flash: 1;
 }
 
-/* Premium buttons */
-button[class*="bg-primary"],
-a[class*="bg-primary"] {
-  box-shadow: 0 5px 22px rgba(0, 160, 255, 0.17);
-  transition:
-    transform 180ms ease,
-    box-shadow 180ms ease,
-    filter 180ms ease;
+html[data-voice-theme-switching="true"]::after {
+  position: fixed;
+  z-index: 71;
+  pointer-events: none;
+  inset: 0;
+  content: "";
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    color-mix(in srgb, var(--primary) 18%, transparent),
+    transparent 65%
+  );
+  animation: lord-voice-switch 360ms ease-out both;
 }
 
-button[class*="bg-primary"]:hover,
-a[class*="bg-primary"]:hover {
-  filter: brightness(1.12);
-  box-shadow: 0 7px 28px rgba(0, 160, 255, 0.29);
+@keyframes lord-voice-storm-pulse {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  18% {
+    opacity: calc(var(--voice-flash, 0.55) * 0.32);
+  }
+  28% {
+    opacity: calc(var(--voice-flash, 0.55) * 0.68);
+  }
+  43% {
+    opacity: calc(var(--voice-flash, 0.55) * 0.12);
+  }
+  55% {
+    opacity: calc(var(--voice-flash, 0.55) * 0.36);
+  }
+  70% {
+    opacity: calc(var(--voice-flash, 0.55) * 0.07);
+  }
+}
+
+@keyframes lord-voice-lightning {
+  0%,
+  12%,
+  24%,
+  39%,
+  51%,
+  100% {
+    opacity: 0;
+  }
+  13%,
+  18% {
+    opacity: calc(var(--voice-flash, 0.55) * 1.15);
+  }
+  25%,
+  30% {
+    opacity: calc(var(--voice-flash, 0.55) * 0.82);
+  }
+  40%,
+  50% {
+    opacity: calc(var(--voice-flash, 0.55) * 0.96);
+  }
+}
+
+@keyframes lord-voice-fog-test {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  30% {
+    opacity: calc(var(--voice-flash, 0.55) * 0.9);
+  }
+}
+
+@keyframes lord-voice-fog {
+  from {
+    opacity: calc(var(--voice-flash, 0.55) * 0.35);
+  }
+  to {
+    opacity: calc(var(--voice-flash, 0.55) * 0.85);
+  }
+}
+
+@keyframes lord-voice-switch {
+  from {
+    opacity: 0;
+  }
+  28% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lord-voice-storm-overlay,
+  .lord-voice-storm-overlay::before {
+    animation: none !important;
+  }
+  html::after,
+  body::after {
+    animation: none !important;
+  }
+  body {
+    transition: none;
+  }
 }
 
 /* Voice assistant: use more of the available viewport */
@@ -1543,11 +1770,7 @@ a[class*="bg-primary"]:hover {
 .voice-assistant section[aria-labelledby="voice-mission-title"] {
   max-width: 58rem;
   width: 100%;
-  background: linear-gradient(
-    120deg,
-    rgba(14, 31, 52, 0.94),
-    rgba(10, 17, 31, 0.94)
-  );
+  background: linear-gradient(120deg, rgba(14, 31, 52, 0.94), rgba(10, 17, 31, 0.94));
   border-color: rgba(65, 165, 255, 0.2);
   border-radius: 18px;
   box-shadow: 0 14px 45px rgba(0, 0, 0, 0.2);
@@ -1615,7 +1838,6 @@ textarea:focus {
   }
 }
 
-
 /* =====================================================
    LORD AI — VOICE INTERFACE V2
    Targets the actual LordOrb component
@@ -1666,13 +1888,12 @@ main.voice-assistant {
   left: 50%;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  background:
-    radial-gradient(
-      circle,
-      rgba(0, 157, 255, 0.16),
-      rgba(0, 75, 190, 0.06) 42%,
-      transparent 70%
-    );
+  background: radial-gradient(
+    circle,
+    rgba(0, 157, 255, 0.16),
+    rgba(0, 75, 190, 0.06) 42%,
+    transparent 70%
+  );
   filter: blur(30px);
   pointer-events: none;
 }
@@ -1695,11 +1916,7 @@ main.voice-assistant {
   max-width: 58rem;
   border-radius: 20px;
   padding: 1.25rem;
-  background: linear-gradient(
-    135deg,
-    rgba(13, 31, 54, 0.94),
-    rgba(8, 15, 29, 0.97)
-  );
+  background: linear-gradient(135deg, rgba(13, 31, 54, 0.94), rgba(8, 15, 29, 0.97));
   border-color: rgba(0, 165, 255, 0.24);
 }
 
@@ -1823,7 +2040,9 @@ main.voice-assistant {
   backdrop-filter: blur(24px) saturate(160%);
   -webkit-backdrop-filter: blur(24px) saturate(160%);
   border: 1px solid rgba(56, 189, 248, 0.22);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45), 0 0 24px rgba(14, 165, 255, 0.14);
+  box-shadow:
+    0 12px 36px rgba(0, 0, 0, 0.45),
+    0 0 24px rgba(14, 165, 255, 0.14);
 }
 .futuristic-card {
   background: linear-gradient(135deg, rgba(16, 27, 43, 0.92), rgba(8, 14, 25, 0.95));
@@ -1831,4 +2050,3 @@ main.voice-assistant {
   backdrop-filter: blur(16px);
   box-shadow: 0 10px 32px rgba(0, 0, 0, 0.35);
 }
-

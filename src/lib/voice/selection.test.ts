@@ -46,4 +46,13 @@ describe("Voice Studio selection state", () => {
       expect(selectedVoiceIdFromSettings(updated)).toBe(voice.id);
     }
   });
+
+  it("does not let a saved legacy Victor value override a newly selected voice", () => {
+    const legacyVictorId = "ef9c79b62ef34530bf452c0e50e3c260";
+    const mischievousId = FISH_VOICES.find((voice) => voice.name === "Mischievous")!.id;
+
+    expect(
+      selectedVoiceIdFromSettings(withSelectedVoiceId({ voice_id: legacyVictorId }, mischievousId)),
+    ).toBe(mischievousId);
+  });
 });
