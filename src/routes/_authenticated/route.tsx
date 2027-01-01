@@ -24,9 +24,8 @@ const COMING_SOON_PAGES = [
 
 function comingSoonTitle(pathname: string) {
   const path = pathname.replace(/\/$/, "") || "/";
-  return COMING_SOON_PAGES.find(
-    (page) => path === page.path || path.startsWith(`${page.path}/`),
-  )?.title;
+  return COMING_SOON_PAGES.find((page) => path === page.path || path.startsWith(`${page.path}/`))
+    ?.title;
 }
 
 export const Route = createFileRoute("/_authenticated")({

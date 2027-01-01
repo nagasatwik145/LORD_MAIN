@@ -27,3 +27,4 @@ SET
   category = EXCLUDED.category,
   is_default = EXCLUDED.is_default;
 
+qq
